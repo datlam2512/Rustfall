@@ -10,10 +10,12 @@ using UnityEngine;
 //    - Mỗi món tối đa cấp 5  ->  cả trận tối đa 40 lần nâng.
 //    - Hết ô thì chỉ còn nâng món đang có; nâng hết thì ra thẻ thưởng
 //      (Sửa chữa / Thùng phế liệu) để lên cấp vẫn có ích.
+//    - TIẾN HOÁ (giống Vampire Survivors): vũ khí cấp 5 + đúng nâng cấp phụ
+//      -> thẻ tím "Tiến hoá" luôn xuất hiện, biến vũ khí thành hình thái mới (cấp 6).
 //  Robot "tiến hoá" theo tổng cấp nâng: Mini -> Trinh sát -> Chiến binh -> Cỗ máy chiến tranh.
 // =====================================================================
 
-public enum UpKind { Weapon, Passive, Bonus }
+public enum UpKind { Weapon, Passive, Bonus, Evolution }
 
 // Một mảnh của icon (vẽ bằng hình cơ bản, màu kem giống thẻ trong ảnh mẫu)
 public struct IconPart
@@ -51,6 +53,12 @@ public class UpgradeDef
     public System.Func<int, string> desc;     // mô tả khi lên cấp n (1 = nhận mới)
     public System.Action<int> apply;          // nâng cấp phụ / thẻ thưởng: áp dụng cấp n
     public IconPart[] icon;
+
+    // Tiến hoá (chỉ vũ khí): đạt cấp 5 + có nâng cấp phụ evoPassive -> ra thẻ tiến hoá
+    public string evoPassive;
+    public System.Func<string> evoName;
+    public System.Func<string> evoDesc;
+    public UpgradeDef evoOf;                  // thẻ tiến hoá trỏ về vũ khí gốc
 }
 
 public static class Upgrades
@@ -108,6 +116,21 @@ public static class Upgrades
 
     public static void Take(UpgradeDef d)
     {
+        if (d.kind == UpKind.Evolution)
+        {
+            Levels[d.id] = 6;
+            if (Arsenal.I != null) Arsenal.I.SetLevel(d.id, 6);
+            Fx.ScreenFlash(new Color(0.75f, 0.45f, 1f), 0.7f);
+            World.Shake(0.45f);
+            if (Player.Instance != null)
+            {
+                Fx.Ring(Player.Instance.transform.position, 0.3f, 6f, new Color(0.8f, 0.55f, 1f, 0.9f), 0.6f);
+                Player.Instance.SetTier(Tier);
+            }
+            Sfx.Play(Snd.Evolve);
+            if (Changed != null) Changed();
+            return;
+        }
         int lv = Level(d.id) + 1;
         if (d.kind != UpKind.Bonus)
         {
@@ -143,6 +166,13 @@ public static class Upgrades
         }
 
         var result = new List<UpgradeDef>();
+        // thẻ tiến hoá luôn được ưu tiên 1 chỗ
+        var evos = new List<UpgradeDef>();
+        foreach (var d in All)
+            if (d.kind == UpKind.Weapon && d.evoPassive != null && Level(d.id) == d.maxLevel && Level(d.evoPassive) > 0)
+                evos.Add(EvoCard(d));
+        if (evos.Count > 0) result.Add(evos[Random.Range(0, evos.Count)]);
+
         while (result.Count < n && pool.Count > 0)
         {
             float sum = 0f; foreach (var w in weights) sum += w;
@@ -159,6 +189,23 @@ public static class Upgrades
             if (d.kind == UpKind.Bonus) result.Add(d);
         }
         return result;
+    }
+
+    public static bool IsEvolved(string id) { return Level(id) >= 6; }
+
+    static UpgradeDef EvoCard(UpgradeDef w)
+    {
+        return new UpgradeDef { id = w.id, kind = UpKind.Evolution, maxLevel = 6, name = w.evoName, desc = lv => w.evoDesc(), icon = w.icon, evoOf = w };
+    }
+
+    // Dòng gợi ý trên thẻ vũ khí: tiến hoá cần gì
+    public static string EvoHint(UpgradeDef d)
+    {
+        if (d.kind != UpKind.Weapon || d.evoPassive == null) return "";
+        var p = Get(d.evoPassive);
+        if (p == null) return "";
+        bool has = Level(d.evoPassive) > 0;
+        return Loc.T("Tiến hoá: cấp 5 + ", "Evolves: Lv 5 + ") + (has ? "<color=#C79BFF>" : "<color=#8C93A3>") + p.name() + "</color>";
     }
 
     // =====================================================================
@@ -195,7 +242,11 @@ public static class Upgrades
                                           A("+1 bolt") + " and " + A("pierce 1 more") + " enemy.");
                 }
             },
-            icon = new[] { new IconPart(6, 10, 10, 90, 90, 0, false, 0.25f), new IconPart(2, 12, 12, 22, 72, -45), new IconPart(1, -20, -20, 30, 30), new IconPart(0, -34, -34, 12, 26, -45) }
+            icon = new[] { new IconPart(6, 10, 10, 90, 90, 0, false, 0.25f), new IconPart(2, 12, 12, 22, 72, -45), new IconPart(1, -20, -20, 30, 30), new IconPart(0, -34, -34, 12, 26, -45) },
+            evoPassive = "overclock",
+            evoName = () => Loc.T("Pháo Ion", "Ion Cannon"),
+            evoDesc = () => Loc.T("Bắn " + A("3 tia ion") + " " + Sp("cực nhanh") + ", " + A("xuyên mọi kẻ địch") + ", mỗi lần trúng " + P("nổ lan") + ".",
+                                  "Fires " + A("3 ion bolts") + " " + Sp("rapidly") + " that " + A("pierce everything") + " and " + P("explode on hit") + ".")
         });
         l.Add(new UpgradeDef
         {
@@ -213,7 +264,11 @@ public static class Upgrades
                     default: return Loc.T(P("+30% sát thương") + ".", P("+30% damage") + ".");
                 }
             },
-            icon = new[] { new IconPart(4, 0, 0, 72, 72), new IconPart(3, 0, 40, 24, 22), new IconPart(3, 40, 0, 24, 22, -90), new IconPart(3, 0, -40, 24, 22, 180), new IconPart(3, -40, 0, 24, 22, 90), new IconPart(1, 0, 0, 22, 22) }
+            icon = new[] { new IconPart(4, 0, 0, 72, 72), new IconPart(3, 0, 40, 24, 22), new IconPart(3, 40, 0, 24, 22, -90), new IconPart(3, 0, -40, 24, 22, 180), new IconPart(3, -40, 0, 24, 22, 90), new IconPart(1, 0, 0, 22, 22) },
+            evoPassive = "servo",
+            evoName = () => Loc.T("Vành Đai Huỷ Diệt", "Doom Halo"),
+            evoDesc = () => Loc.T(A("8 lưỡi cưa plasma") + " co giãn quanh robot như nhịp thở, " + P("sát thương gần gấp đôi") + ".",
+                                  A("8 plasma saws") + " pulse in and out around the robot for " + P("nearly double damage") + ".")
         });
         l.Add(new UpgradeDef
         {
@@ -232,7 +287,11 @@ public static class Upgrades
                                           P("+50% damage") + ", enemies inside are " + Sp("slowed by 35%") + ".");
                 }
             },
-            icon = new[] { new IconPart(6, 0, 0, 100, 100, 0, false, 0.3f), new IconPart(5, 0, 0, 90, 90), new IconPart(4, 0, 0, 58, 58), new IconPart(0, 4, 8, 10, 30, 25), new IconPart(0, -4, -8, 10, 30, 25) }
+            icon = new[] { new IconPart(6, 0, 0, 100, 100, 0, false, 0.3f), new IconPart(5, 0, 0, 90, 90), new IconPart(4, 0, 0, 58, 58), new IconPart(0, 4, 8, 10, 30, 25), new IconPart(0, -4, -8, 10, 30, 25) },
+            evoPassive = "amplifier",
+            evoName = () => Loc.T("Lõi Bão", "Storm Core"),
+            evoDesc = () => Loc.T("Vùng điện " + A("khổng lồ") + ", " + P("sét giáng liên tục") + " vào mọi kẻ địch bên trong.",
+                                  A("Huge") + " electric field with " + P("constant lightning strikes") + " on everything inside.")
         });
         l.Add(new UpgradeDef
         {
@@ -250,7 +309,11 @@ public static class Upgrades
                     default: return Loc.T(A("+1 tên lửa") + ", " + Sp("nạp nhanh hơn 25%") + ".", A("+1 missile") + ", " + Sp("25% faster reload") + ".");
                 }
             },
-            icon = new[] { new IconPart(0, 0, 0, 22, 56, -45), new IconPart(3, 22, 22, 24, 22, -45), new IconPart(3, -20, -28, 20, 16, 135), new IconPart(3, -28, -20, 20, 16, 135), new IconPart(6, -30, -30, 40, 40, 0, false, 0.6f) }
+            icon = new[] { new IconPart(0, 0, 0, 22, 56, -45), new IconPart(3, 22, 22, 24, 22, -45), new IconPart(3, -20, -28, 20, 16, 135), new IconPart(3, -28, -20, 20, 16, 135), new IconPart(6, -30, -30, 40, 40, 0, false, 0.6f) },
+            evoPassive = "multibarrel",
+            evoName = () => Loc.T("Mưa Tên Lửa", "Missile Barrage"),
+            evoDesc = () => Loc.T("Phóng " + A("8 tên lửa") + " xoè hình quạt, " + A("nổ to hơn") + ", " + Sp("nạp nhanh hơn") + ".",
+                                  "Launches " + A("8 missiles") + " in a fan with " + A("bigger blasts") + " and " + Sp("faster reload") + ".")
         });
         l.Add(new UpgradeDef
         {
@@ -268,7 +331,101 @@ public static class Upgrades
                     default: return Loc.T("Phóng " + A("2 tia sét") + " mỗi lần.", "Casts " + A("2 bolts") + " at once.");
                 }
             },
-            icon = new[] { new IconPart(6, 0, 0, 90, 90, 0, false, 0.25f), new IconPart(0, 8, 26, 13, 42, 28), new IconPart(0, -4, 0, 13, 42, -28), new IconPart(0, 8, -26, 13, 42, 28) }
+            icon = new[] { new IconPart(6, 0, 0, 90, 90, 0, false, 0.25f), new IconPart(0, 8, 26, 13, 42, 28), new IconPart(0, -4, 0, 13, 42, -28), new IconPart(0, 8, -26, 13, 42, 28) },
+            evoPassive = "converter",
+            evoName = () => Loc.T("Bão Sấm", "Thunderstorm"),
+            evoDesc = () => Loc.T(A("3 tia sét") + " giáng từ trời, mỗi tia " + A("nảy qua 8 kẻ địch") + ", " + P("+20% sát thương") + ".",
+                                  A("3 bolts") + " strike from the sky, each " + A("chaining 8 enemies") + ", " + P("+20% damage") + ".")
+        });
+        l.Add(new UpgradeDef
+        {
+            id = "drones", kind = UpKind.Weapon, weight = 0.95f,
+            name = () => Loc.T("Drone Chiến Đấu", "Combat Drones"),
+            desc = lv =>
+            {
+                switch (lv)
+                {
+                    case 1: return Loc.T("Triệu hồi " + A("1 drone") + " bay quanh robot, tự bắn kẻ địch gần nhất gây " + P("8 sát thương") + ".",
+                                         "Summons " + A("1 drone") + " that orbits the robot and shoots nearby enemies for " + P("8 damage") + ".");
+                    case 2: return Loc.T(P("+25% sát thương") + ".", P("+25% damage") + ".");
+                    case 3: return Loc.T(A("+1 drone") + ".", A("+1 drone") + ".");
+                    case 4: return Loc.T(Sp("Bắn nhanh hơn 25%") + ", " + P("+20% sát thương") + ".", Sp("25% faster fire") + ", " + P("+20% damage") + ".");
+                    default: return Loc.T(A("+1 drone") + ".", A("+1 drone") + ".");
+                }
+            },
+            icon = new[] { new IconPart(5, 0, 0, 92, 92, 0, false, 0.6f), new IconPart(3, -22, -4, 26, 34, 90), new IconPart(3, 22, -4, 26, 34, -90), new IconPart(2, 0, 0, 32, 46), new IconPart(1, 0, 6, 12, 12, 0, true) },
+            evoPassive = "magnet",
+            evoName = () => Loc.T("Hạm Đội Drone", "Drone Armada"),
+            evoDesc = () => Loc.T(A("5 drone") + " bắn " + Sp("liên tục") + " đạn " + A("xuyên 2 mục tiêu") + ", " + N("tầm hút đồ x2") + ".",
+                                  A("5 drones") + " fire " + Sp("rapidly") + " with " + A("piercing shots") + ", " + N("pickup range x2") + ".")
+        });
+        l.Add(new UpgradeDef
+        {
+            id = "strike", kind = UpKind.Weapon, weight = 0.85f,
+            name = () => Loc.T("Pháo Kích Quỹ Đạo", "Orbital Strike"),
+            desc = lv =>
+            {
+                switch (lv)
+                {
+                    case 1: return Loc.T("Đánh dấu đám quái đông nhất, sau 0.85 giây " + A("cột sáng từ quỹ đạo") + " giáng xuống gây " + P("40 sát thương") + ".",
+                                         "Marks the densest pack; after 0.85s an " + A("orbital beam") + " hits for " + P("40 damage") + ".");
+                    case 2: return Loc.T(P("+25% sát thương") + ".", P("+25% damage") + ".");
+                    case 3: return Loc.T(A("+1 phát pháo kích") + ".", A("+1 strike") + ".");
+                    case 4: return Loc.T(A("+30% bán kính nổ") + ".", A("+30% blast radius") + ".");
+                    default: return Loc.T(A("+1 phát") + ", " + P("+20% sát thương") + ", " + Sp("nạp nhanh hơn 20%") + ".",
+                                          A("+1 strike") + ", " + P("+20% damage") + ", " + Sp("20% faster reload") + ".");
+                }
+            },
+            icon = new[] { new IconPart(6, 0, 0, 70, 70, 0, false, 0.4f), new IconPart(5, 0, 0, 84, 84), new IconPart(0, 0, 32, 7, 24), new IconPart(0, 0, -32, 7, 24), new IconPart(0, 32, 0, 24, 7), new IconPart(0, -32, 0, 24, 7), new IconPart(1, 0, 0, 18, 18) },
+            evoPassive = "core",
+            evoName = () => Loc.T("Giáo Mặt Trời", "Solar Lance"),
+            evoDesc = () => Loc.T(A("Cột sáng mặt trời") + " liên tục bám theo và " + P("nghiền nát đám quái") + ", kèm " + A("3 phát pháo kích") + ".",
+                                  "A " + A("solar beam") + " constantly hunts and " + P("grinds down packs") + ", plus " + A("3 orbital strikes") + ".")
+        });
+        l.Add(new UpgradeDef
+        {
+            id = "laser", kind = UpKind.Weapon, weight = 0.85f,
+            name = () => Loc.T("Tia Laser Quét", "Sweep Laser"),
+            desc = lv =>
+            {
+                switch (lv)
+                {
+                    case 1: return Loc.T("Phóng tia laser " + A("quét vòng cung 110°") + ", cắt mọi kẻ địch trên đường (" + P("6 sát thương mỗi nhịp") + ").",
+                                         "Fires a laser that " + A("sweeps a 110° arc") + ", cutting everything in its path (" + P("6 damage per tick") + ").");
+                    case 2: return Loc.T(P("+25% sát thương") + ".", P("+25% damage") + ".");
+                    case 3: return Loc.T(A("+25% chiều dài tia") + ".", A("+25% beam length") + ".");
+                    case 4: return Loc.T("Bắn thêm " + A("1 tia ngược chiều") + ".", "Adds " + A("a second beam") + " behind.");
+                    default: return Loc.T(P("+20% sát thương") + ", " + A("tia to hơn") + ", " + Sp("hồi nhanh hơn 25%") + ".",
+                                          P("+20% damage") + ", " + A("thicker beam") + ", " + Sp("25% faster cooldown") + ".");
+                }
+            },
+            icon = new[] { new IconPart(6, 6, 6, 100, 40, 30, false, 0.4f), new IconPart(0, 8, 6, 92, 10, 30), new IconPart(1, -36, -18, 22, 22), new IconPart(4, -36, -18, 36, 36) },
+            evoPassive = "armor",
+            evoName = () => Loc.T("Tia Tử Thần", "Death Ray"),
+            evoDesc = () => Loc.T(A("4 tia laser") + " " + Sp("xoay liên tục") + " quanh robot, " + A("dài hơn") + " và " + P("mạnh hơn") + ".",
+                                  A("4 lasers") + " " + Sp("spin nonstop") + " around the robot, " + A("longer") + " and " + P("stronger") + ".")
+        });
+        l.Add(new UpgradeDef
+        {
+            id = "nova", kind = UpKind.Weapon, weight = 0.85f,
+            name = () => Loc.T("Sóng Xung Kích", "Shock Nova"),
+            desc = lv =>
+            {
+                switch (lv)
+                {
+                    case 1: return Loc.T("Phát " + A("sóng xung kích") + " " + Sp("đẩy lùi và làm chậm") + " mọi kẻ địch quanh robot (" + P("18 sát thương") + ").",
+                                         "Releases a " + A("shockwave") + " that " + Sp("knocks back and slows") + " nearby enemies (" + P("18 damage") + ").");
+                    case 2: return Loc.T(A("+15% bán kính") + ".", A("+15% radius") + ".");
+                    case 3: return Loc.T(P("+40% sát thương") + ".", P("+40% damage") + ".");
+                    case 4: return Loc.T(Sp("Hồi nhanh hơn 25%") + ".", Sp("25% faster cooldown") + ".");
+                    default: return Loc.T("Phát " + A("2 sóng liên tiếp") + ", " + A("+13% bán kính") + ".", "Releases " + A("2 waves") + ", " + A("+13% radius") + ".");
+                }
+            },
+            icon = new[] { new IconPart(6, 0, 0, 100, 100, 0, false, 0.3f), new IconPart(4, 0, 0, 92, 92), new IconPart(5, 0, 0, 62, 62), new IconPart(1, 0, 0, 22, 22), new IconPart(3, 0, 50, 14, 12), new IconPart(3, 0, -50, 14, 12, 180), new IconPart(3, 50, 0, 14, 12, -90), new IconPart(3, -50, 0, 14, 12, 90) },
+            evoPassive = "nanobots",
+            evoName = () => Loc.T("Siêu Tân Tinh", "Supernova"),
+            evoDesc = () => Loc.T(A("2 sóng vàng khổng lồ") + ", " + P("40 sát thương") + ", mỗi kẻ địch trúng " + H("hồi 1 máu") + ".",
+                                  A("2 huge golden waves") + ", " + P("40 damage") + ", each enemy hit " + H("heals 1 HP") + ".")
         });
 
         // ---------------------------- NÂNG CẤP PHỤ ----------------------------

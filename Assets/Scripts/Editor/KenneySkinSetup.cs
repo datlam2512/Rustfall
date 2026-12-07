@@ -17,10 +17,36 @@ public static class KenneySkinSetup
         EditorApplication.delayCall += () =>
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) return;
-            if (!AssetDatabase.IsValidFolder("Assets/Art/Kenney")) return;
-            if (AssetDatabase.LoadAssetAtPath<RustfallSkin>(RustfallSceneSetup.SkinPath) != null) return;
-            if (Object.FindAnyObjectByType<World>() == null) return;
-            Apply();
+            var existing = AssetDatabase.LoadAssetAtPath<RustfallSkin>(RustfallSceneSetup.SkinPath);
+            if (existing == null)
+            {
+                if (!AssetDatabase.IsValidFolder("Assets/Art/Kenney")) return;
+                if (Object.FindAnyObjectByType<World>() == null) return;
+                Apply();
+                return;
+            }
+            // Skin đã có nhưng chưa gắn âm thanh / UI mà thư mục đã có -> gắn 1 lần
+            bool hasNew = AssetDatabase.IsValidFolder("Assets/Audio/Kenney") || AssetDatabase.IsValidFolder("Assets/Art/KenneyUI");
+            bool empty = (existing.sfxShoot == null || existing.sfxShoot.Length == 0) && existing.uiButton == null;
+            if (hasNew && empty) ApplyUiAudio(existing);
+
+            // skin tạo từ bản cũ -> bổ sung các ô mới thêm sau
+            bool changed = false;
+            if (existing.supplyCrate == null && AssetDatabase.IsValidFolder("Assets/Art/Kenney"))
+            {
+                existing.supplyCrate = S1(Tank + "crateWood");     // thùng tiếp tế
+                changed = true;
+            }
+            if (existing.uiPanelHeaderAlt == null && AssetDatabase.IsValidFolder("Assets/Art/KenneyUI"))
+            {
+                existing.uiPanelHeaderAlt = U("Blue/button_square_header_notch_rectangle_screws");   // bảng tab xanh
+                changed = true;
+            }
+            if (changed)
+            {
+                EditorUtility.SetDirty(existing);
+                AssetDatabase.SaveAssets();
+            }
         };
     }
 
@@ -88,6 +114,7 @@ public static class KenneySkinSetup
         skin.monsterNest = null;                       // Kenney không có -> giữ hang vẽ bằng code
         skin.toxicPool = null;                         // giữ ao độc phát sáng vẽ bằng code
         skin.tarPit = S1(Tank + "oilSpill_large");
+        skin.supplyCrate = S1(Tank + "crateWood");
         skin.borderRocks = S(Env + "05", Env + "06", Env + "07");
         skin.borderTint = new Color(0.42f, 0.40f, 0.48f);
 
@@ -97,6 +124,8 @@ public static class KenneySkinSetup
         skin.robotFacesUp = false;
         skin.rotateRobot = true;
         skin.robotSize = 1.1f;
+
+        ApplyUiAudio(skin);
 
         EditorUtility.SetDirty(skin);
         AssetDatabase.SaveAssets();
@@ -130,5 +159,75 @@ public static class KenneySkinSetup
             importer.SaveAndReimport();
         }
         return AssetDatabase.LoadAssetAtPath<Sprite>(path);
+    }
+
+    // ---------------- Âm thanh (Kenney Sci-Fi Sounds) + giao diện (Kenney UI Pack Space) ----------------
+    const string Ui = "Assets/Art/KenneyUI/";
+    const string Au = "Assets/Audio/Kenney/SciFi/";
+
+    [MenuItem("Rustfall/Gắn âm thanh + UI Kenney", priority = 22)]
+    public static void ApplyUiAudioMenu()
+    {
+        var skin = AssetDatabase.LoadAssetAtPath<RustfallSkin>(RustfallSceneSetup.SkinPath);
+        if (skin == null) { Apply(); return; }
+        ApplyUiAudio(skin);
+    }
+
+    public static void ApplyUiAudio(RustfallSkin skin)
+    {
+        Undo.RecordObject(skin, "Apply Kenney UI + Audio");
+
+        // Giao diện
+        skin.uiFontLatin = AssetDatabase.LoadAssetAtPath<Font>(Ui + "Font/Kenney Future.ttf");
+        skin.uiBarBack = U("Extra/bar_shadow_round_large");
+        skin.uiHpFill = U("Red/bar_round_gloss_large");
+        skin.uiXpFill = U("Blue/bar_round_gloss_large");
+        skin.uiButton = U("Extra/button_rectangle_depth");
+        skin.uiSlot = U("Extra/panel_square_screws");
+        skin.uiPanelHeader = U("Red/button_square_header_blade_rectangle_screws");
+        skin.uiPanelHeaderAlt = U("Blue/button_square_header_notch_rectangle_screws");
+        skin.uiPanelHeaderBand = 24f;
+
+        // Âm thanh: tiếng ngắn cho sự kiện liên tục, tiếng dài làm nền
+        skin.sfxShoot = A("laserSmall_000", "laserSmall_001", "laserSmall_002", "laserSmall_003", "laserSmall_004");
+        skin.sfxMissile = A("doorOpen_000", "doorOpen_001", "doorOpen_002");
+        skin.sfxExplode = A("explosionCrunch_000", "explosionCrunch_001", "explosionCrunch_002", "explosionCrunch_003");
+        skin.sfxZap = A("forceField_000", "forceField_001", "forceField_004");
+        skin.sfxSaw = A("impactMetal_000", "impactMetal_001", "impactMetal_002", "impactMetal_003", "impactMetal_004");
+        skin.sfxEnemyDie = A("slime_000");
+        skin.sfxEliteDie = A("lowFrequency_explosion_000");
+        skin.sfxHurt = A("lowFrequency_explosion_001");
+        skin.sfxPickup = A("laserRetro_000", "laserRetro_001", "laserRetro_002", "laserRetro_003", "laserRetro_004");
+        skin.sfxLevelUp = A("forceField_003");
+        skin.sfxCardPick = A("doorClose_000");
+        skin.sfxHeal = A("forceField_002");
+        skin.sfxGameOver = A("explosionCrunch_004");
+        skin.sfxClick = A("doorClose_001");
+        skin.ambience = AssetDatabase.LoadAssetAtPath<AudioClip>(Au + "spaceEngineLow_002.ogg");
+        skin.ambienceVolume = 0.1f;
+
+        EditorUtility.SetDirty(skin);
+        AssetDatabase.SaveAssets();
+        Debug.Log("[Rustfall] Đã gắn âm thanh + UI Kenney vào " + RustfallSceneSetup.SkinPath);
+    }
+
+    static Sprite U(string name)
+    {
+        string path = Ui + name + ".png";
+        KenneyUIImport.Ensure(path);
+        var s = AssetDatabase.LoadAssetAtPath<Sprite>(path);
+        if (s == null) Debug.LogWarning("[Rustfall] Không thấy ảnh UI: " + path);
+        return s;
+    }
+
+    static AudioClip[] A(params string[] names)
+    {
+        var list = new List<AudioClip>();
+        foreach (var n in names)
+        {
+            var c = AssetDatabase.LoadAssetAtPath<AudioClip>(Au + n + ".ogg");
+            if (c != null) list.Add(c); else Debug.LogWarning("[Rustfall] Không thấy âm thanh: " + n);
+        }
+        return list.ToArray();
     }
 }

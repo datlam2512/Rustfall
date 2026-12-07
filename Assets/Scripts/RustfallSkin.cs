@@ -47,6 +47,8 @@ public class RustfallSkin : ScriptableObject
     public Sprite monsterNest;
     public Sprite toxicPool;
     public Sprite tarPit;
+    [Tooltip("Thùng tiếp tế (để trống = vẽ bằng code)")]
+    public Sprite supplyCrate;
     public Sprite[] borderRocks;
     public Color borderTint = new Color(0.55f, 0.5f, 0.55f);
 
@@ -57,6 +59,38 @@ public class RustfallSkin : ScriptableObject
     public bool robotFacesUp = true;
     public bool rotateRobot = true;
     [Range(0.6f, 2f)] public float robotSize = 1f;
+
+    [Header("Giao diện (Kenney UI Pack) - để trống = vẽ bằng code")]
+    [Tooltip("Font chữ Latin (chỉ dùng khi chơi tiếng Anh vì font Kenney không có dấu tiếng Việt)")]
+    public Font uiFontLatin;
+    public Sprite uiBarBack;        // nền thanh máu / năng lượng
+    public Sprite uiHpFill;
+    public Sprite uiXpFill;
+    public Sprite uiButton;         // nút sáng (chữ tối)
+    public Sprite uiSlot;           // ô vũ khí / nâng cấp trên HUD
+    public Sprite uiPanelHeader;    // bảng có tab màu đỏ (màn thua)
+    public Sprite uiPanelHeaderAlt; // bảng có tab màu xanh (cài đặt, hướng dẫn)
+    [Tooltip("Chiều cao tab màu của uiPanelHeader (px ảnh gốc)")]
+    public float uiPanelHeaderBand = 24f;
+
+    [Header("Âm thanh - mỗi ô có thể gắn nhiều file, game chọn ngẫu nhiên")]
+    public AudioClip[] sfxShoot;
+    public AudioClip[] sfxMissile;
+    public AudioClip[] sfxExplode;
+    public AudioClip[] sfxZap;
+    public AudioClip[] sfxSaw;
+    public AudioClip[] sfxEnemyDie;
+    public AudioClip[] sfxEliteDie;
+    public AudioClip[] sfxHurt;
+    public AudioClip[] sfxPickup;
+    public AudioClip[] sfxLevelUp;
+    public AudioClip[] sfxCardPick;
+    public AudioClip[] sfxHeal;
+    public AudioClip[] sfxGameOver;
+    public AudioClip[] sfxClick;
+    [Tooltip("Tiếng nền lặp lại (gió / máy móc hành tinh)")]
+    public AudioClip ambience;
+    [Range(0f, 1f)] public float ambienceVolume = 0.12f;
 
     public BiomeArt For(Biome b)
     {

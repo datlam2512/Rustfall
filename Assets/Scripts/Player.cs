@@ -83,6 +83,8 @@ public class Player : MonoBehaviour
         S = BaseStats.Clone();
         Hp = S.maxHp;
         invuln = 0f;
+        ShieldT = 0f;
+        OverdriveT = 0f;
         transform.position = World.PlayerSpawn;
         World.Target = transform;
         if (Body == null) BuildVisual();
@@ -148,7 +150,8 @@ public class Player : MonoBehaviour
         Vector2 move = Inp.Move();
         float dps;
         float slow = World.HazardAt(transform.position, out dps);
-        Vector2 p = (Vector2)transform.position + move * S.moveSpeed * slow * dt;
+        float boost = OverdriveT > 0f ? 1.4f : 1f;           // Quá tải: chạy nhanh hơn
+        Vector2 p = (Vector2)transform.position + move * S.moveSpeed * slow * boost * dt;
         p = World.Resolve(p, Radius);
         transform.position = new Vector3(p.x, p.y, 0f);
         CurrentBiome = World.BiomeAt(p);
@@ -171,7 +174,48 @@ public class Player : MonoBehaviour
         bool flashing = invuln > 0f && ((int)(invuln * 20f) % 2 == 0);
         Color normal = skinSprite ? skinTint : BodyColor;
         Color baseCol = dps > 0f ? Color.Lerp(normal, new Color(0.5f, 1f, 0.3f), 0.5f) : normal;
+        if (OverdriveT > 0f) baseCol = Color.Lerp(baseCol, new Color(1f, 0.65f, 0.3f), 0.35f + 0.25f * Mathf.Sin(Time.time * 14f));
         Body.color = flashing ? Color.white : baseCol;
+
+        UpdateBuffs(dt);
+    }
+
+    // =====================================================================
+    //  Hiệu ứng tạm thời từ thùng tiếp tế
+    // =====================================================================
+    public float ShieldT { get; private set; }      // khiên năng lượng: miễn sát thương
+    public float OverdriveT { get; private set; }   // quá tải: chạy + bắn nhanh hơn
+    Transform bubble;
+    SpriteRenderer bubbleRing, bubbleGlow;
+
+    public void GiveShield(float seconds) { ShieldT = Mathf.Max(ShieldT, seconds); }
+    public void GiveOverdrive(float seconds) { OverdriveT = Mathf.Max(OverdriveT, seconds); }
+
+    void UpdateBuffs(float dt)
+    {
+        if (ShieldT > 0f) ShieldT -= dt;
+        if (OverdriveT > 0f) OverdriveT -= dt;
+
+        if (ShieldT > 0f && bubble == null)
+        {
+            bubble = Boot.New("Shield Bubble", transform).transform;
+            bubbleGlow = Art.Put(bubble, "Glow", Art.Glow, new Color(0.4f, 0.8f, 1f, 0.35f), Vector2.zero, Vector2.one * 2.4f, 13);
+            bubbleRing = Art.Put(bubble, "Ring", Art.ThinRing, new Color(0.6f, 0.9f, 1f, 0.9f), Vector2.zero, Vector2.one * 1.7f, 14);
+        }
+        if (bubble != null)
+        {
+            bool on = ShieldT > 0f;
+            bubble.gameObject.SetActive(on);
+            if (on)
+            {
+                // nhấp nháy khi sắp hết
+                float a = ShieldT < 1.5f ? 0.4f + 0.5f * Mathf.Abs(Mathf.Sin(Time.time * 12f)) : 0.9f;
+                bubbleRing.color = new Color(0.6f, 0.9f, 1f, a);
+                bubbleGlow.color = new Color(0.4f, 0.8f, 1f, a * 0.35f);
+                bubble.localRotation = Quaternion.Euler(0f, 0f, Time.time * 60f);
+                bubble.localScale = Vector3.one * (1f + Mathf.Sin(Time.time * 5f) * 0.04f);
+            }
+        }
     }
 
     // Robot "lớn lên" theo tổng cấp nâng cấp: Mini -> Trinh sát -> Chiến binh -> Cỗ máy chiến tranh
@@ -189,6 +233,13 @@ public class Player : MonoBehaviour
     public void Hurt(float dmg)
     {
         if (!Run.Active || invuln > 0f) return;
+        if (ShieldT > 0f)
+        {
+            // khiên chặn đòn
+            invuln = 0.4f;
+            Fx.Ring(transform.position, 0.6f, 1.3f, new Color(0.6f, 0.9f, 1f, 0.8f), 0.2f);
+            return;
+        }
         Hp -= dmg;
         invuln = 0.5f;
         if (Hp <= 0f)

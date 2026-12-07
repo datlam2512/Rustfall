@@ -286,10 +286,25 @@ public class Director : MonoBehaviour
         e.flash = 0.08f;
         e.knock += knockDir * (e.elite ? knock * 0.15f : knock);
         Fx.Number(e.pos + new Vector2(0f, e.radius + 0.2f), dmg);
+        if (Random.value < 0.35f) Fx.Sparks(e.pos, e.baseColor, 2);
         if (e.hp <= 0f) Kill(e);
     }
 
     public static void Slow(Enemy e, float seconds) { if (e != null && e.alive) e.slowT = Mathf.Max(e.slowT, seconds); }
+
+    // Quái có nhiều quái xung quanh nhất trong số vài quái ngẫu nhiên (để nhắm vào đám đông)
+    public static Enemy BestCluster(Vector2 around, float range, int samples = 6)
+    {
+        Enemy best = null; int bestN = -1;
+        for (int i = 0; i < samples; i++)
+        {
+            var e = RandomInRange(around, range);
+            if (e == null) break;
+            Query(e.pos, 2f, tmp);
+            if (tmp.Count > bestN) { bestN = tmp.Count; best = e; }
+        }
+        return best;
+    }
 
     static void Kill(Enemy e)
     {
@@ -297,6 +312,9 @@ public class Director : MonoBehaviour
         Alive.Remove(e);
         Run.Kills++;
         Fx.Burst(e.pos, e.baseColor, e.radius * 2.6f);
+        Fx.Sparks(e.pos, e.baseColor, e.elite ? 16 : 5);
+        if (e.elite) { World.Shake(0.45f); Fx.Ring(e.pos, 0.5f, 4f, new Color(1f, 0.8f, 0.3f, 0.9f), 0.45f); }
+        Sfx.Play(e.elite ? Snd.EliteDie : Snd.EnemyDie);
 
         // rơi đồ
         Loot.Drop(e.pos, Loot.Energy, e.xp);
@@ -381,6 +399,7 @@ public class Director : MonoBehaviour
 public class Loot : MonoBehaviour
 {
     public const int Energy = 0, Scrap = 1, Heal = 2, Magnet = 3;
+    public static float MagnetMul = 1f;    // vũ khí tiến hoá có thể tăng tầm hút
 
     class Item { public Transform t; public SpriteRenderer sr; public Vector2 pos; public int kind; public float value, speed; public bool flying; }
 
@@ -392,8 +411,15 @@ public class Loot : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void Reg() { Boot.Register(21, () => Boot.New("Loot").AddComponent<Loot>()); }
 
-    void Awake() { I = this; container = Boot.New("Pickups").transform; }
+    void Awake() { I = this; MagnetMul = 1f; container = Boot.New("Pickups").transform; }
     void OnDestroy() { if (I == this) I = null; }
+
+    // Hút toàn bộ vật phẩm trên bản đồ về robot (nam châm)
+    public static void CollectAll()
+    {
+        if (I == null) return;
+        foreach (var it in I.items) it.flying = true;
+    }
 
     public static void Drop(Vector2 pos, int kind, float value)
     {
@@ -457,7 +483,7 @@ public class Loot : MonoBehaviour
         float dt = Time.deltaTime;
         var pl = Player.Instance;
         Vector2 pp = pl.transform.position;
-        float magnet = pl.S.magnet;
+        float magnet = pl.S.magnet * MagnetMul;
         for (int i = items.Count - 1; i >= 0; i--)
         {
             var it = items[i];
@@ -478,10 +504,10 @@ public class Loot : MonoBehaviour
         var pl = Player.Instance;
         switch (it.kind)
         {
-            case Energy: Run.AddEnergy(it.value * pl.S.energyGain); break;
-            case Scrap: Run.Scrap += Mathf.RoundToInt(it.value); break;
-            case Heal: pl.Heal(it.value); Fx.Burst(pl.transform.position, new Color(0.4f, 1f, 0.5f), 1.6f); break;
-            case Magnet: foreach (var o in items) o.flying = true; break;
+            case Energy: Run.AddEnergy(it.value * pl.S.energyGain); Sfx.Play(Snd.Pickup); break;
+            case Scrap: Run.Scrap += Mathf.RoundToInt(it.value); Sfx.Play(Snd.Pickup, 1.4f); break;
+            case Heal: pl.Heal(it.value); Sfx.Play(Snd.Heal); Fx.Burst(pl.transform.position, new Color(0.4f, 1f, 0.5f), 1.6f); break;
+            case Magnet: foreach (var o in items) o.flying = true; Sfx.Play(Snd.Heal); break;
         }
         it.t.gameObject.SetActive(false);
         pool[it.kind].Push(it);
@@ -496,7 +522,7 @@ public class Fx : MonoBehaviour
     class Item
     {
         public SpriteRenderer sr; public TextMesh text;
-        public float life, max; public Vector3 s0, s1; public Color c; public Vector2 vel;
+        public float life, max; public Vector3 s0, s1; public Color c; public Vector2 vel; public float drag;
     }
 
     static Fx I;
@@ -506,7 +532,9 @@ public class Fx : MonoBehaviour
     Transform container;
     Font font;
 
-    public static bool ShowNumbers = true;
+    // UI nghe sự kiện này để chớp màn hình (tiến hoá, pháo kích...)
+    public static event System.Action<Color, float> Flash;
+    public static void ScreenFlash(Color c, float strength) { if (Flash != null) Flash(c, strength); }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void Reg() { Boot.Register(22, () => Boot.New("Fx").AddComponent<Fx>()); }
@@ -527,6 +555,7 @@ public class Fx : MonoBehaviour
         it.sr.transform.rotation = Quaternion.identity;
         it.sr.gameObject.SetActive(true);
         it.vel = Vector2.zero;
+        it.drag = 0f;
         live.Add(it);
         return it;
     }
@@ -539,6 +568,54 @@ public class Fx : MonoBehaviour
         it.sr.transform.position = p;
         it.s0 = Vector3.one * size * 0.3f; it.s1 = Vector3.one * size;
         it.c = c; it.life = it.max = 0.28f;
+    }
+
+    // Tia lửa văng ra (trúng đòn, quái chết)
+    public static void Sparks(Vector2 p, Color c, int n)
+    {
+        if (I == null) return;
+        for (int i = 0; i < n; i++)
+        {
+            var it = I.Get(Art.Square, 34);
+            float a = Random.Range(0f, Mathf.PI * 2f);
+            Vector2 dir = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+            it.sr.transform.position = p;
+            it.sr.transform.rotation = Quaternion.Euler(0f, 0f, a * Mathf.Rad2Deg);
+            it.vel = dir * Random.Range(3f, 7.5f);
+            it.drag = 7f;
+            it.s0 = new Vector3(0.22f, 0.07f, 1f); it.s1 = new Vector3(0.05f, 0.03f, 1f);
+            it.c = Color.Lerp(c, Color.white, 0.4f);
+            it.life = it.max = Random.Range(0.18f, 0.35f);
+        }
+    }
+
+    // Vòng sóng lan ra (sóng xung kích)
+    public static void Ring(Vector2 p, float r0, float r1, Color c, float life)
+    {
+        if (I == null) return;
+        var it = I.Get(Art.Ring, 29);
+        it.sr.transform.position = p;
+        it.s0 = Vector3.one * r0 * 2f; it.s1 = Vector3.one * r1 * 2f;
+        it.c = c; it.life = it.max = life;
+        var g = I.Get(Art.Glow, 28);
+        g.sr.transform.position = p;
+        g.s0 = Vector3.one * r0 * 2.2f; g.s1 = Vector3.one * r1 * 2.4f;
+        g.c = new Color(c.r, c.g, c.b, c.a * 0.35f); g.life = g.max = life;
+    }
+
+    // Cột sáng từ trên trời giáng xuống (pháo kích quỹ đạo)
+    public static void Column(Vector2 p, float width, Color c, float life)
+    {
+        if (I == null) return;
+        Vector2 mid = p + new Vector2(0f, 7f);
+        var glow = I.Get(Art.Glow, 35);
+        glow.sr.transform.position = mid;
+        glow.s0 = new Vector3(width * 3.2f, 16f, 1f); glow.s1 = new Vector3(width * 1.2f, 16f, 1f);
+        glow.c = new Color(c.r, c.g, c.b, 0.8f); glow.life = glow.max = life;
+        var core = I.Get(Art.Square, 36);
+        core.sr.transform.position = mid;
+        core.s0 = new Vector3(width, 14f, 1f); core.s1 = new Vector3(width * 0.1f, 14f, 1f);
+        core.c = Color.Lerp(c, Color.white, 0.7f); core.life = core.max = life;
     }
 
     // Vụ nổ (tên lửa)
@@ -574,10 +651,25 @@ public class Fx : MonoBehaviour
         it.c = c; it.life = it.max = 0.16f;
     }
 
+    // Chữ thông báo bay lên trên đầu (nhặt thùng tiếp tế...)
+    public static void Label(Vector2 p, string text, Color c, float size = 1f)
+    {
+        if (I == null) return;
+        Item it = I.textPool.Count > 0 ? I.textPool.Pop() : I.NewText();
+        it.text.gameObject.SetActive(true);
+        it.text.text = text;
+        it.text.transform.position = p;
+        it.vel = new Vector2(0f, 1.1f);
+        it.s0 = it.s1 = Vector3.one * 0.075f * size;
+        it.c = c;
+        it.life = it.max = 1.4f;
+        I.live.Add(it);
+    }
+
     // Số sát thương bay lên
     public static void Number(Vector2 p, float dmg)
     {
-        if (I == null || !ShowNumbers) return;
+        if (I == null || !Settings.DamageNumbers) return;
         Item it = I.textPool.Count > 0 ? I.textPool.Pop() : I.NewText();
         it.text.gameObject.SetActive(true);
         it.text.text = Mathf.RoundToInt(dmg).ToString();
@@ -606,7 +698,7 @@ public class Fx : MonoBehaviour
 
     void Update()
     {
-        float dt = Run.Frozen ? 0f : Time.deltaTime;
+        float dt = (Run.Frozen || Run.Paused) ? 0f : Time.deltaTime;
         for (int i = live.Count - 1; i >= 0; i--)
         {
             var it = live[i];
@@ -620,6 +712,11 @@ public class Fx : MonoBehaviour
                 it.text.color = c;
                 if (it.life <= 0f) { it.text.gameObject.SetActive(false); textPool.Push(it); live.RemoveAt(i); }
                 continue;
+            }
+            if (it.vel != Vector2.zero)
+            {
+                it.sr.transform.position += (Vector3)(it.vel * dt);
+                it.vel *= Mathf.Exp(-it.drag * dt);
             }
             it.sr.transform.localScale = Vector3.Lerp(it.s0, it.s1, 1f - (1f - k) * (1f - k));
             Color sc = it.c; sc.a *= 1f - k;

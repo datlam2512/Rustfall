@@ -98,6 +98,7 @@ MonoBehaviour:
   monsterNest: {fileID: 0}
   toxicPool: {fileID: 0}
   tarPit: {fileID: 21300000, guid: d44b9c4b4fdcbec4baf6d5156a1cc15e, type: 3}
+  supplyCrate: {fileID: 21300000, guid: 78091793273d33c41af9f5de1d0c6488, type: 3}
   borderRocks:
   - {fileID: 21300000, guid: 38588cd7e678dd84ea4b2e1623280c12, type: 3}
   - {fileID: 21300000, guid: d85058c1dc894864ea55d20deb3c0233, type: 3}
@@ -108,3 +109,61 @@ MonoBehaviour:
   robotFacesUp: 0
   rotateRobot: 1
   robotSize: 1.1
+  uiFontLatin: {fileID: 12800000, guid: 354655f5de7f5da468ed5669b72bb9f2, type: 3}
+  uiBarBack: {fileID: 21300000, guid: 9ec080daa71e145429dc731ddf14a00f, type: 3}
+  uiHpFill: {fileID: 21300000, guid: 3660197b1ec502f4eb8431cc00c69892, type: 3}
+  uiXpFill: {fileID: 21300000, guid: 0638fd284e1c544428b1ab24f1a75fa7, type: 3}
+  uiButton: {fileID: 21300000, guid: 29830e476243d1240bfa6c93c20eed7f, type: 3}
+  uiSlot: {fileID: 21300000, guid: 365bf6f47cb00954f858eba6d165125f, type: 3}
+  uiPanelHeader: {fileID: 21300000, guid: e729d11e70917da4dab525cc283fe059, type: 3}
+  uiPanelHeaderAlt: {fileID: 21300000, guid: aea4928035c543c4998340edba732244, type: 3}
+  uiPanelHeaderBand: 24
+  sfxShoot:
+  - {fileID: 8300000, guid: dc11a2e257a22dc49836d22175da8ce9, type: 3}
+  - {fileID: 8300000, guid: 51c4529a1f5862b44a8ceee9f4fb01f7, type: 3}
+  - {fileID: 8300000, guid: c76e3ef7f4f6e0e4eb826fdc4a2882e5, type: 3}
+  - {fileID: 8300000, guid: ab320fc2c0e4fd148bef8a6b25166cff, type: 3}
+  - {fileID: 8300000, guid: 3cbca64313a11a54e9f637b60e00db2c, type: 3}
+  sfxMissile:
+  - {fileID: 8300000, guid: c8e252cb0bfb405439943da7fc2f4f21, type: 3}
+  - {fileID: 8300000, guid: 29d5caa581615b74b919dadd984fda73, type: 3}
+  - {fileID: 8300000, guid: 14d062b057c409145b305fe12a70c227, type: 3}
+  sfxExplode:
+  - {fileID: 8300000, guid: 503d3e6e56049da4089bea609b89f617, type: 3}
+  - {fileID: 8300000, guid: e47f8edecd539f540a8220a4b9e04f0d, type: 3}
+  - {fileID: 8300000, guid: ff73d7b41cd2a414ab2f0917db55bca9, type: 3}
+  - {fileID: 8300000, guid: 8121e02a5a5b11d47b97880524113f85, type: 3}
+  sfxZap:
+  - {fileID: 8300000, guid: e02b7c7aa1d0b474e972e0652551bada, type: 3}
+  - {fileID: 8300000, guid: 031fa2ecc3d69bc46bbdd6c02e0f6d99, type: 3}
+  - {fileID: 8300000, guid: 53e932be29d29f3478c9a5c5a7bed1b3, type: 3}
+  sfxSaw:
+  - {fileID: 8300000, guid: 03d513f394613fd4484f8a756ff03af7, type: 3}
+  - {fileID: 8300000, guid: a8cf3a12b1132204aa2811afef40d0c8, type: 3}
+  - {fileID: 8300000, guid: 1de5d7a535760784891b2617a6e8c464, type: 3}
+  - {fileID: 8300000, guid: db4946b2e83ea2a4fad76868388a8258, type: 3}
+  - {fileID: 8300000, guid: ede5d1a9d33d80240b15789a5aff2dbc, type: 3}
+  sfxEnemyDie:
+  - {fileID: 8300000, guid: 492be5aa9a50b204e9d841fdf03b72a5, type: 3}
+  sfxEliteDie:
+  - {fileID: 8300000, guid: 4cea6c8aaeaa985499d483f05deb905b, type: 3}
+  sfxHurt:
+  - {fileID: 8300000, guid: c83c86e1caa67c44f988eb12bc2e550f, type: 3}
+  sfxPickup:
+  - {fileID: 8300000, guid: f757819e0105ece42869851f55f6c412, type: 3}
+  - {fileID: 8300000, guid: 904da6cc28814404ca0db164616e2dbb, type: 3}
+  - {fileID: 8300000, guid: 189275bf8b7bf6642a7aedfd4be01313, type: 3}
+  - {fileID: 8300000, guid: 9cc465c9f2bf2e54e9ffb52699139e25, type: 3}
+  - {fileID: 8300000, guid: 503c091cbef219e44b5e12fcdfdbae65, type: 3}
+  sfxLevelUp:
+  - {fileID: 8300000, guid: 0701825893980324fa7e024f82061abd, type: 3}
+  sfxCardPick:
+  - {fileID: 8300000, guid: 189da73bb42f4d14cbf11155ca610c84, type: 3}
+  sfxHeal:
+  - {fileID: 8300000, guid: c5bfbf944c1ff584ab358e7f0fb4d435, type: 3}
+  sfxGameOver:
+  - {fileID: 8300000, guid: 892d1895188df0e4caedfbfd551ef8f9, type: 3}
+  sfxClick:
+  - {fileID: 8300000, guid: d81b1e7f6c3b13b468bfaf76c07298c2, type: 3}
+  ambience: {fileID: 8300000, guid: 4af72630357d68d479f9f2366f3e5a4d, type: 3}
+  ambienceVolume: 0.1

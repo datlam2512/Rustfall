@@ -56,6 +56,9 @@ public class World : MonoBehaviour
     public static readonly List<Hazard> Hazards = new List<Hazard>();
     public static readonly List<Vector2> Nests = new List<Vector2>();    // hang quái
     public static readonly List<Vector2> Relays = new List<Vector2>();   // trạm phát sóng
+    public static readonly List<Vector2> Pads = new List<Vector2>();     // trạm sửa chữa (đứng vào để hồi máu)
+    public static readonly List<SpriteRenderer> PadLights = new List<SpriteRenderer>();
+    public const float PadRadius = 1.5f;
 
     public static float Half { get { return Instance != null ? Instance.size * 0.5f : 40f; } }
     public static readonly Vector2 PlayerSpawn = new Vector2(0f, -3.5f);
@@ -188,7 +191,7 @@ public class World : MonoBehaviour
         rng = new System.Random(seed);
         artRng = new System.Random(seed * 31 + 7);
         noiseOff = new Vector2(100f + Rand(0f, 500f), 100f + Rand(0f, 500f));
-        Solids.Clear(); Hazards.Clear(); Nests.Clear(); Relays.Clear();
+        Solids.Clear(); Hazards.Clear(); Nests.Clear(); Relays.Clear(); Pads.Clear(); PadLights.Clear();
 
         gen = Boot.New(GenName, transform).transform;
         Transform hazardsT = Boot.New("Hazards", gen).transform;
@@ -509,7 +512,31 @@ public class World : MonoBehaviour
             }
             Solids.Add(new Solid(p, 1.3f));
             Relays.Add(p);
+            BuildPad(parent, p + new Vector2(0f, -3f));
         }
+    }
+
+    // ---------------- Trạm sửa chữa: đứng vào để hồi máu ----------------
+    void BuildPad(Transform parent, Vector2 p)
+    {
+        var t = Boot.New("Repair Pad", parent).transform;
+        t.localPosition = p;
+        Color green = new Color(0.35f, 1f, 0.55f);
+        Art.Put(t, "Glow", Art.Glow, new Color(green.r, green.g, green.b, 0.25f), Vector2.zero, Vector2.one * PadRadius * 3f, -58);
+        Art.Put(t, "Base", Art.Circle, new Color(0.12f, 0.16f, 0.15f), Vector2.zero, Vector2.one * PadRadius * 2f, -57);
+        Art.Put(t, "Rim", Art.ThinRing, new Color(green.r, green.g, green.b, 0.8f), Vector2.zero, Vector2.one * PadRadius * 2f, -56);
+        Art.Put(t, "Inner", Art.ThinRing, new Color(green.r, green.g, green.b, 0.35f), Vector2.zero, Vector2.one * PadRadius * 1.4f, -56);
+        var light = Art.Put(t, "Cross H", Art.Square, green, Vector2.zero, new Vector2(1.1f, 0.32f), -55);
+        Art.Put(light.transform, "Cross V", Art.Square, green, Vector2.zero, new Vector2(0.32f / 1.1f, 1.1f / 0.32f), -55);
+        // vạch nhỏ quanh viền cho giống bãi đáp
+        for (int i = 0; i < 8; i++)
+        {
+            float a = i * 45f * Mathf.Deg2Rad;
+            Art.Put(t, "Mark", Art.Square, new Color(0.85f, 0.9f, 0.88f, 0.6f), new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * PadRadius * 0.85f,
+                    new Vector2(0.22f, 0.07f), -56, i * 45f);
+        }
+        Pads.Add(p);
+        PadLights.Add(light);
     }
 
     // ---------------- Hang quái sát mép bản đồ ----------------
@@ -837,18 +864,55 @@ public class World : MonoBehaviour
         cam.transform.position = new Vector3(at.x, at.y, -10f);
     }
 
+    // ---- Rung màn hình (vụ nổ lớn, tiến hoá...) ----
+    static float shake;
+    Vector3 camBase;
+    bool camBaseSet;
+
+    public static void Shake(float amount)
+    {
+        if (!Settings.Shake) return;
+        shake = Mathf.Min(Mathf.Max(shake, amount), 0.8f);
+    }
+
     void LateUpdate()
     {
-        if (!Application.isPlaying || Target == null) return;
+        if (!Application.isPlaying) return;
         if (cam == null) SetupCamera();
-        Vector3 goal = new Vector3(Target.position.x, Target.position.y, -10f);
-        Vector3 pos = Vector3.Lerp(cam.transform.position, goal, 8f * Time.deltaTime);
+        if (!camBaseSet) { camBase = cam.transform.position; camBaseSet = true; }
+        float dt = Time.unscaledDeltaTime;
+
+        Vector3 goal;
+        float size = cameraSize;
+        if (Run.InMenu)
+        {
+            // menu chính: camera lượn chậm quanh hành tinh, nhìn rộng hơn
+            float t = Time.unscaledTime * 0.045f;
+            goal = new Vector3(Mathf.Sin(t) * Half * 0.45f, Mathf.Sin(t * 1.37f + 1f) * Half * 0.35f, -10f);
+            size = cameraSize * 1.35f;
+            camBase = Vector3.Lerp(camBase, goal, 0.6f * dt);
+        }
+        else
+        {
+            if (Target == null) return;
+            goal = new Vector3(Target.position.x, Target.position.y, -10f);
+            camBase = Vector3.Lerp(camBase, goal, 8f * dt);
+        }
+        cam.orthographicSize = Mathf.Lerp(cam.orthographicSize, size, 3f * dt);
+
         // không cho camera nhìn quá xa ra ngoài vực
         float hh = cam.orthographicSize, hw = hh * cam.aspect;
         float limX = Mathf.Max(0f, Half + 2f - hw), limY = Mathf.Max(0f, Half + 2f - hh);
-        pos.x = Mathf.Clamp(pos.x, -limX, limX);
-        pos.y = Mathf.Clamp(pos.y, -limY, limY);
-        cam.transform.position = pos;
+        camBase.x = Mathf.Clamp(camBase.x, -limX, limX);
+        camBase.y = Mathf.Clamp(camBase.y, -limY, limY);
+
+        Vector3 offset = Vector3.zero;
+        if (shake > 0.001f && !Run.Paused)
+        {
+            offset = (Vector3)(Random.insideUnitCircle * shake);
+            shake = Mathf.MoveTowards(shake, 0f, dt * 2.2f);
+        }
+        cam.transform.position = camBase + offset;
     }
 
     // =====================================================================
@@ -890,6 +954,8 @@ public class World : MonoBehaviour
             if ((p - Hazards[i].pos).magnitude < gap + Hazards[i].radius) return false;
         for (int i = 0; i < Nests.Count; i++)
             if ((p - Nests[i]).magnitude < gap + 1.5f) return false;
+        for (int i = 0; i < Pads.Count; i++)
+            if ((p - Pads[i]).magnitude < gap + PadRadius) return false;
         return true;
     }
 

@@ -17,6 +17,9 @@ public static class Boot
     class Entry { public int order; public System.Action action; }
     static readonly List<Entry> entries = new List<Entry>();
 
+    // true = chơi lại thẳng vào trận (bỏ qua menu chính)
+    public static bool SkipMenu;
+
     // Gốc chứa các vật thể sinh ra trong lượt chơi (quái, đạn, năng lượng...).
     // Chơi lại = xoá gốc rồi dựng lại. World/Player đặt sẵn trong Scene KHÔNG nằm ở đây.
     public static Transform Root;
@@ -68,7 +71,10 @@ public class Ticker : MonoBehaviour
     {
         if (Run.WantRestart)
         {
+            bool toMenu = Run.WantMenu;
             Run.WantRestart = false;
+            Run.WantMenu = false;
+            Boot.SkipMenu = !toMenu;
             Boot.Restart();
             return;
         }
@@ -84,6 +90,8 @@ public static class Run
     public static bool Over;         // đã thua
     public static bool Frozen;       // đóng băng (đang chọn nâng cấp)
     public static bool WantRestart;
+    public static bool WantMenu;     // kèm WantRestart: quay về menu chính
+    public static bool Paused;       // đang mở bảng Tạm dừng / Cài đặt
     public static float Clock;       // số giây đã sống sót
     public static int Kills;
     public static int Level = 1;
@@ -98,11 +106,14 @@ public static class Run
     public static event System.Action OnLevelUp;
 
     // Game đang thật sự chạy (không menu, không thua, không đóng băng)
-    public static bool Active { get { return Playing && !Frozen; } }
+    public static bool Active { get { return Playing && !Frozen && !Paused; } }
+
+    // Đang ở menu chính (chưa bắt đầu trận)
+    public static bool InMenu { get { return HoldStart && !Playing && !Over; } }
 
     public static void Reset()
     {
-        Playing = false; HoldStart = false; Over = false; Frozen = false; WantRestart = false;
+        Playing = false; HoldStart = false; Over = false; Frozen = false; WantRestart = false; WantMenu = false; Paused = false;
         Clock = 0f; Kills = 0; Level = 1; Energy = 0f; EnergyNeeded = 5f;
         Scrap = 0; Reward = 0; StartWeapon = "blaster";
         OnBegin = null; OnEnd = null; OnLevelUp = null;
@@ -316,6 +327,16 @@ public static class Inp
         return k != null && (k.spaceKey.wasPressedThisFrame || k.enterKey.wasPressedThisFrame);
 #else
         return Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return);
+#endif
+    }
+
+    public static bool Escape()    // phím ESC: tạm dừng / cài đặt / quay lại
+    {
+#if ENABLE_INPUT_SYSTEM
+        var k = Keyboard.current;
+        return k != null && k.escapeKey.wasPressedThisFrame;
+#else
+        return Input.GetKeyDown(KeyCode.Escape);
 #endif
     }
 
