@@ -1,0 +1,167 @@
+using UnityEngine;
+
+// Các chỉ số của robot. Nâng cấp = thay đổi các con số này.
+[System.Serializable]
+public class Stats
+{
+    public float maxHp = 100f;        // máu tối đa
+    public float moveSpeed = 5f;      // tốc độ chạy
+    public float damage = 1f;         // hệ số sát thương (1 = 100%)
+    public float cooldown = 1f;       // hệ số hồi chiêu (nhỏ hơn = bắn nhanh hơn)
+    public float magnet = 2.5f;       // tầm hút năng lượng
+    public int extraProjectiles = 0;  // số đạn cộng thêm
+    public float regen = 0f;          // hồi máu mỗi giây
+    public float energyGain = 1f;     // hệ số nhận năng lượng
+    public float area = 1f;           // hệ số tầm đánh
+
+    public Stats Clone() { return (Stats)MemberwiseClone(); }
+}
+
+// =====================================================================
+//  PLAYER.CS - con robot của bạn.
+//  - Đặt sẵn trong Scene (menu Rustfall > Dựng map) để thấy ngay ở chế độ Edit.
+//  - Va chạm với vật cản của map, bị chậm / mất máu khi lội ao độc.
+// =====================================================================
+[ExecuteAlways]
+[DisallowMultipleComponent]
+public class Player : MonoBehaviour
+{
+    public static Player Instance;
+
+    [Tooltip("Chỉ số gốc mỗi lượt chơi (chỉnh trong Inspector)")]
+    public Stats BaseStats = new Stats();
+    [System.NonSerialized] public Stats S = new Stats();   // chỉ số hiện tại (sau nâng cấp)
+
+    public float Hp = 100f;
+    public float Radius = 0.45f;
+    public string BaseName = "R-01 Mini";
+    public string Title = "";
+    public Color BodyColor = new Color(0.35f, 0.8f, 1f);
+
+    [System.NonSerialized] public SpriteRenderer Body;
+    public Biome CurrentBiome { get; private set; }
+    public bool InHazard { get; private set; }
+
+    const string VisualName = "__Visual";
+    Transform eye;
+    Vector2 eyeDir = Vector2.up;
+    float invuln;
+
+    public string Form { get { return Title == "" ? BaseName : BaseName + " - " + Title; } }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    static void Reg()
+    {
+        Boot.Register(10, () =>
+        {
+            if (Instance == null) Boot.New("Player").AddComponent<Player>();   // scene chưa có -> tự tạo
+            Instance.ResetForRun();
+        });
+    }
+
+    void OnEnable()
+    {
+        Instance = this;
+        BuildVisual();
+        if (Application.isPlaying) World.Target = transform;
+    }
+
+    void OnDisable()
+    {
+        if (!Application.isPlaying) ClearVisual();
+        if (Instance == this) Instance = null;
+    }
+
+    // Về lại điểm xuất phát với chỉ số gốc (gọi mỗi lượt chơi)
+    public void ResetForRun()
+    {
+        S = BaseStats.Clone();
+        Hp = S.maxHp;
+        Title = "";
+        invuln = 0f;
+        transform.position = World.PlayerSpawn;
+        World.Target = transform;
+        if (Body == null) BuildVisual();
+        Body.color = BodyColor;
+    }
+
+    // ---------------- Hình robot (vẽ bằng code) ----------------
+    void ClearVisual()
+    {
+        for (int i = transform.childCount - 1; i >= 0; i--)
+        {
+            var c = transform.GetChild(i);
+            if (c.name == VisualName) Art.Kill(c.gameObject);
+        }
+    }
+
+    void BuildVisual()
+    {
+        ClearVisual();
+        var v = Boot.New(VisualName, transform).transform;
+        Art.Put(v, "Shadow", Art.Circle, new Color(0, 0, 0, 0.35f), new Vector2(0f, -0.45f), new Vector2(0.95f, 0.4f), 9);
+        Art.Put(v, "Tread L", Art.Square, new Color(0.15f, 0.16f, 0.2f), new Vector2(-0.43f, -0.02f), new Vector2(0.22f, 0.85f), 9);
+        Art.Put(v, "Tread R", Art.Square, new Color(0.15f, 0.16f, 0.2f), new Vector2(0.43f, -0.02f), new Vector2(0.22f, 0.85f), 9);
+        Art.Put(v, "Antenna", Art.Square, new Color(0.7f, 0.7f, 0.75f), new Vector2(0f, 0.55f), new Vector2(0.06f, 0.3f), 9);
+        Art.Put(v, "Antenna Tip", Art.Circle, new Color(1f, 0.45f, 0.3f), new Vector2(0f, 0.72f), new Vector2(0.15f, 0.15f), 10);
+        Body = Art.Put(v, "Body", Art.Square, BodyColor, Vector2.zero, new Vector2(0.8f, 0.8f), 10);
+        eye = Art.Put(v, "Eye", Art.Circle, Color.white, Vector2.zero, new Vector2(0.32f, 0.32f), 11).transform;
+        Art.Put(eye, "Pupil", Art.Circle, new Color(0.08f, 0.1f, 0.15f), Vector2.zero, new Vector2(0.45f, 0.45f), 12);
+    }
+
+    void Update()
+    {
+        if (!Application.isPlaying || !Run.Active) return;
+        float dt = Time.deltaTime;
+
+        // Di chuyển + va chạm với map
+        Vector2 move = Inp.Move();
+        float dps;
+        float slow = World.HazardAt(transform.position, out dps);
+        Vector2 p = (Vector2)transform.position + move * S.moveSpeed * slow * dt;
+        p = World.Resolve(p, Radius);
+        transform.position = new Vector3(p.x, p.y, 0f);
+        CurrentBiome = World.BiomeAt(p);
+        InHazard = slow < 1f || dps > 0f;
+        if (dps > 0f) Drain(dps * dt);
+
+        // con mắt nhìn theo hướng đi
+        if (move.sqrMagnitude > 0.01f) eyeDir = move.normalized;
+        eye.localPosition = Vector3.Lerp(eye.localPosition, (Vector3)(eyeDir * 0.2f), 12f * dt);
+
+        if (S.regen > 0f) Heal(S.regen * dt);
+
+        invuln -= dt;
+        bool flashing = invuln > 0f && ((int)(invuln * 20f) % 2 == 0);
+        Color baseCol = dps > 0f ? Color.Lerp(BodyColor, new Color(0.5f, 1f, 0.3f), 0.5f) : BodyColor;
+        Body.color = flashing ? Color.white : baseCol;
+    }
+
+    public void Hurt(float dmg)
+    {
+        if (!Run.Active || invuln > 0f) return;
+        Hp -= dmg;
+        invuln = 0.5f;
+        if (Hp <= 0f)
+        {
+            Hp = 0f;
+            Run.End();
+        }
+    }
+
+    // Mất máu liên tục (ao độc...) - không kích hoạt bất tử ngắn
+    public void Drain(float amount)
+    {
+        if (!Run.Active) return;
+        Hp -= amount;
+        if (Hp <= 0f)
+        {
+            Hp = 0f;
+            Run.End();
+        }
+    }
+
+    public void Heal(float amount) { Hp = Mathf.Min(S.maxHp, Hp + amount); }
+
+    public void AddMaxHp(float amount) { S.maxHp += amount; Hp += amount; }
+}

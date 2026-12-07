@@ -5,9 +5,10 @@ using UnityEngine.InputSystem;
 #endif
 
 // =====================================================================
-//  CORE.CS - "bộ khung" của cả game. Chép 1 lần rồi KHÔNG cần sửa nữa.
-//  Ý tưởng: bạn không cần kéo thả gì trong Unity. Khi bấm Play,
-//  đoạn code này tự dựng mọi thứ (robot, quái, giao diện...).
+//  CORE.CS - "bộ khung" của cả game.
+//  - Bấm Play: Boot tự dựng lượt chơi. Nếu trong Scene đã có World / Player
+//    (do menu Rustfall > Dựng map tạo ra) thì dùng lại, chưa có thì tự tạo.
+//  - Ở chế độ Edit: World và Player tự vẽ ra để bạn NHÌN THẤY map trong Scene.
 // =====================================================================
 
 // ---- Boot: tự khởi động game và tạo lại game khi chơi lại ----
@@ -16,18 +17,19 @@ public static class Boot
     class Entry { public int order; public System.Action action; }
     static readonly List<Entry> entries = new List<Entry>();
 
-    // Gốc chứa MỌI vật thể của lượt chơi. Chơi lại = xoá gốc rồi dựng lại.
+    // Gốc chứa các vật thể sinh ra trong lượt chơi (quái, đạn, năng lượng...).
+    // Chơi lại = xoá gốc rồi dựng lại. World/Player đặt sẵn trong Scene KHÔNG nằm ở đây.
     public static Transform Root;
 
     // Các file khác gọi hàm này để "đăng ký" việc cần làm khi game bắt đầu.
-    // Số order nhỏ chạy trước.
+    // Số order nhỏ chạy trước. (World = 0, Player = 10)
     public static void Register(int order, System.Action action)
     {
         entries.Add(new Entry { order = order, action = action });
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ClearOld() { entries.Clear(); }
+    static void ClearOld() { entries.Clear(); Root = null; }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void StartGame() { Rebuild(); }
@@ -35,7 +37,7 @@ public static class Boot
     static void Rebuild()
     {
         Run.Reset();
-        Root = new GameObject("Game").transform;
+        Root = new GameObject("Game (runtime)").transform;
         Root.gameObject.AddComponent<Ticker>();
         entries.Sort((a, b) => a.order.CompareTo(b.order));
         foreach (var e in entries) e.action();
@@ -48,11 +50,13 @@ public static class Boot
         Rebuild();
     }
 
-    // Tạo một vật thể mới nằm dưới Root.
+    // Tạo một vật thể mới. parent = null -> nằm dưới Root (nếu đang chơi).
     public static GameObject New(string name, Transform parent = null)
     {
         var go = new GameObject(name);
-        go.transform.SetParent(parent != null ? parent : Root, false);
+        Transform p = parent != null ? parent : Root;
+        if (p != null) go.transform.SetParent(p, false);
+        Art.MarkGenerated(go);
         return go;
     }
 }
@@ -136,17 +140,26 @@ public static class Run
 // ---- Art: tự vẽ hình đơn giản bằng code (chưa cần file ảnh nào) ----
 public static class Art
 {
-    static Sprite square, circle, diamond, triangle, floor;
+    static Sprite square, circle, diamond, triangle, ring;
 
     public static Sprite Square { get { if (square == null) square = Shape(0); return square; } }
     public static Sprite Circle { get { if (circle == null) circle = Shape(1); return circle; } }
     public static Sprite Diamond { get { if (diamond == null) diamond = Shape(2); return diamond; } }
     public static Sprite Triangle { get { if (triangle == null) triangle = Shape(3); return triangle; } }
+    public static Sprite Ring { get { if (ring == null) ring = Shape(4); return ring; } }
+
+    // Vật thể sinh ra lúc Edit: hiện trong Scene nhưng KHÔNG lưu vào file scene
+    // (mỗi lần mở scene sẽ tự vẽ lại từ seed -> file scene luôn gọn nhẹ).
+    public static void MarkGenerated(Object o)
+    {
+        if (!Application.isPlaying) o.hideFlags = HideFlags.DontSave;
+    }
 
     static Sprite Shape(int kind)
     {
         const int N = 64;
         var tex = new Texture2D(N, N, TextureFormat.RGBA32, false);
+        tex.hideFlags = HideFlags.HideAndDontSave;
         var px = new Color32[N * N];
         float r = N / 2f;
         for (int y = 0; y < N; y++)
@@ -154,11 +167,13 @@ public static class Art
             for (int x = 0; x < N; x++)
             {
                 float dx = x + 0.5f - r, dy = y + 0.5f - r;
+                float d = Mathf.Sqrt(dx * dx + dy * dy);
                 float a;
                 if (kind == 0) a = 1f;
-                else if (kind == 1) a = Mathf.Clamp01(r - Mathf.Sqrt(dx * dx + dy * dy));
+                else if (kind == 1) a = Mathf.Clamp01(r - d);
                 else if (kind == 2) a = Mathf.Clamp01((r - (Mathf.Abs(dx) + Mathf.Abs(dy))) * 0.7f);
-                else a = Mathf.Clamp01((r - dy) * 0.5f - Mathf.Abs(dx));
+                else if (kind == 3) a = Mathf.Clamp01((r - dy) * 0.5f - Mathf.Abs(dx));
+                else a = Mathf.Clamp01(r - d) * Mathf.Clamp01(d - r * 0.72f);
                 px[y * N + x] = new Color32(255, 255, 255, (byte)(a * 255f));
             }
         }
@@ -166,28 +181,9 @@ public static class Art
         tex.Apply();
         tex.filterMode = FilterMode.Bilinear;
         tex.wrapMode = TextureWrapMode.Clamp;
-        return Sprite.Create(tex, new Rect(0, 0, N, N), new Vector2(0.5f, 0.5f), N);
-    }
-
-    public static Sprite Floor
-    {
-        get
-        {
-            if (floor == null)
-            {
-                const int N = 64;
-                var tex = new Texture2D(N, N, TextureFormat.RGBA32, false);
-                var px = new Color32[N * N];
-                for (int y = 0; y < N; y++)
-                    for (int x = 0; x < N; x++)
-                        px[y * N + x] = (x == 0 || y == 0) ? new Color32(48, 56, 72, 255) : new Color32(30, 36, 48, 255);
-                tex.SetPixels32(px);
-                tex.Apply();
-                tex.filterMode = FilterMode.Point;
-                floor = Sprite.Create(tex, new Rect(0, 0, N, N), new Vector2(0.5f, 0.5f), N, 0, SpriteMeshType.FullRect);
-            }
-            return floor;
-        }
+        var s = Sprite.Create(tex, new Rect(0, 0, N, N), new Vector2(0.5f, 0.5f), N);
+        s.hideFlags = HideFlags.HideAndDontSave;
+        return s;
     }
 
     // Tạo một vật thể có hình + màu + kích thước (đơn vị: "ô" của bản đồ)
@@ -200,6 +196,25 @@ public static class Art
         sr.sortingOrder = order;
         go.transform.localScale = new Vector3(size, size, 1f);
         return sr;
+    }
+
+    // Giống Make nhưng có vị trí, kích thước 2 chiều và góc xoay
+    public static SpriteRenderer Put(Transform parent, string name, Sprite sprite, Color color,
+                                     Vector2 localPos, Vector2 scale, int order, float angle = 0f)
+    {
+        var sr = Make(name, sprite, color, 1f, order, parent);
+        sr.transform.localPosition = localPos;
+        sr.transform.localScale = new Vector3(scale.x, scale.y, 1f);
+        sr.transform.localRotation = Quaternion.Euler(0f, 0f, angle);
+        return sr;
+    }
+
+    // Huỷ an toàn cả lúc Edit lẫn lúc Play
+    public static void Kill(Object o)
+    {
+        if (o == null) return;
+        if (Application.isPlaying) Object.Destroy(o);
+        else Object.DestroyImmediate(o);
     }
 }
 
@@ -234,7 +249,6 @@ public static class Inp
 #endif
         return Vector2.ClampMagnitude(v, 1f);
     }
-
 
     // Vị trí con trỏ (chuột / ngón tay) tính bằng pixel, gốc ở góc dưới-trái màn hình
     public static Vector2 PointerPos()
