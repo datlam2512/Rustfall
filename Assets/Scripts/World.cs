@@ -63,6 +63,13 @@ public class World : MonoBehaviour
 
     public static readonly string[] BiomeNames =
         { "Bãi tàu rơi", "Đồi cát gỉ", "Cánh đồng pha lê", "Đầm lầy độc", "Bãi phế liệu" };
+    static readonly string[] BiomeNamesEn =
+        { "Crash Site", "Rust Dunes", "Crystal Field", "Toxic Marsh", "Scrap Yard" };
+
+    public static string BiomeNameLocalized(Biome b)
+    {
+        return Loc.Current == Lang.VI ? BiomeNames[(int)b] : BiomeNamesEn[(int)b];
+    }
 
     // ---------------- Chỉnh trong Inspector ----------------
     [Header("Bản đồ")]

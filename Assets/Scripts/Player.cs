@@ -60,6 +60,7 @@ public class Player : MonoBehaviour
         {
             if (Instance == null) Boot.New("Player").AddComponent<Player>();   // scene chưa có -> tự tạo
             Instance.ResetForRun();
+            Run.OnLevelUp += () => { if (Instance != null) Instance.LevelUpHealNow(); };
         });
     }
 
@@ -81,12 +82,12 @@ public class Player : MonoBehaviour
     {
         S = BaseStats.Clone();
         Hp = S.maxHp;
-        Title = "";
         invuln = 0f;
         transform.position = World.PlayerSpawn;
         World.Target = transform;
         if (Body == null) BuildVisual();
         Body.color = skinSprite ? skinTint : BodyColor;
+        SetTier(0);
     }
 
     // ---------------- Hình robot (vẽ bằng code) ----------------
@@ -173,6 +174,18 @@ public class Player : MonoBehaviour
         Body.color = flashing ? Color.white : baseCol;
     }
 
+    // Robot "lớn lên" theo tổng cấp nâng cấp: Mini -> Trinh sát -> Chiến binh -> Cỗ máy chiến tranh
+    public int Tier { get; private set; }
+
+    public void SetTier(int tier)
+    {
+        Tier = tier;
+        Title = Upgrades.TierName(tier);
+        var v = transform.Find(VisualName);
+        if (v != null) v.localScale = Vector3.one * (1f + 0.09f * tier);
+        Radius = 0.45f * (1f + 0.06f * tier);
+    }
+
     public void Hurt(float dmg)
     {
         if (!Run.Active || invuln > 0f) return;
@@ -198,6 +211,16 @@ public class Player : MonoBehaviour
     }
 
     public void Heal(float amount) { Hp = Mathf.Min(S.maxHp, Hp + amount); }
+
+    [Tooltip("Lên cấp hồi bao nhiêu % máu tối đa (1 = hồi đầy)")]
+    [Range(0f, 1f)] public float LevelUpHeal = 1f;
+
+    public void LevelUpHealNow()
+    {
+        if (LevelUpHeal <= 0f || Hp <= 0f) return;
+        Heal(S.maxHp * LevelUpHeal);
+        Fx.Burst(transform.position, new Color(0.4f, 1f, 0.55f), 2.4f);
+    }
 
     public void AddMaxHp(float amount) { S.maxHp += amount; Hp += amount; }
 }
