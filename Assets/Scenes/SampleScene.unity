@@ -436,6 +436,7 @@ MonoBehaviour:
   tarPits: 4
   craters: 22
   nestCount: 8
+  skin: {fileID: 11400000, guid: 480867489698b9841acabe2a743a5522, type: 2}
   cameraSize: 7
 --- !u!4 &1462225457
 Transform:

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Tilemaps;
 #if UNITY_EDITOR
 using UnityEditor;
 #endif
@@ -78,6 +79,9 @@ public class World : MonoBehaviour
     [Range(0, 40)] public int craters = 22;
     [Range(4, 12)] public int nestCount = 8;
 
+    [Header("Ảnh (Kenney...) - để trống = vẽ bằng code")]
+    public RustfallSkin skin;
+
     [Header("Camera")]
     [Range(4f, 14f)] public float cameraSize = 7f;
 
@@ -91,6 +95,8 @@ public class World : MonoBehaviour
     Texture2D groundTex;
     Sprite groundSprite;
     System.Random rng;
+    System.Random artRng;   // riêng cho chọn ảnh -> gắn skin không làm đổi bố cục map
+    readonly List<Object> owned = new List<Object>();   // tile/texture tạo ra, cần huỷ khi vẽ lại
     Camera cam;
 
     // Màu nền từng vùng
@@ -173,6 +179,7 @@ public class World : MonoBehaviour
         if (transform.position != Vector3.zero) transform.position = Vector3.zero;
 
         rng = new System.Random(seed);
+        artRng = new System.Random(seed * 31 + 7);
         noiseOff = new Vector2(100f + Rand(0f, 500f), 100f + Rand(0f, 500f));
         Solids.Clear(); Hazards.Clear(); Nests.Clear(); Relays.Clear();
 
@@ -189,9 +196,14 @@ public class World : MonoBehaviour
         BuildHazards(hazardsT);
         BuildObstacles(obstaclesT);
         var craterList = PickCraters();
-        BuildGround(craterList);
+        if (HasSkinGround) BuildTileGround();
+        else BuildGround(craterList);
         BuildDecor(decorT);
         BuildBorder(borderT);
+
+        // robot cũng đổi ảnh theo skin
+        var pl = Player.Instance != null ? Player.Instance : Object.FindAnyObjectByType<Player>();
+        if (pl != null) pl.RebuildVisual();
     }
 
     void Clear()
@@ -205,6 +217,8 @@ public class World : MonoBehaviour
         if (groundSprite != null) Art.Kill(groundSprite);
         if (groundTex != null) Art.Kill(groundTex);
         groundSprite = null; groundTex = null;
+        foreach (var o in owned) Art.Kill(o);
+        owned.Clear();
     }
 
     // ---------------- Mặt đất: 1 tấm ảnh sinh bằng code ----------------
@@ -246,6 +260,97 @@ public class World : MonoBehaviour
         var sr = Boot.New("Ground", gen).AddComponent<SpriteRenderer>();
         sr.sprite = groundSprite;
         sr.sortingOrder = -100;
+    }
+
+    // ---------------- Mặt đất bằng Tilemap (khi skin có ô gạch) ----------------
+    bool HasSkinGround { get { return skin != null && skin.HasGroundTiles; } }
+
+    void BuildTileGround()
+    {
+        float cs = skin.tileWorldSize;
+        var gridGo = Boot.New("Ground Grid", gen);
+        var grid = gridGo.AddComponent<Grid>();
+        grid.cellSize = new Vector3(cs, cs, 0f);
+        var tmGo = Boot.New("Ground", gridGo.transform);
+        var tm = tmGo.AddComponent<Tilemap>();
+        var tr = tmGo.AddComponent<TilemapRenderer>();
+        tr.sortingOrder = -100;
+
+        // Bộ ô gạch cho từng vùng (vùng chưa gắn ảnh -> ô màu tự tạo)
+        var sets = new Tile[5][];
+        var tints = new Color[5];
+        for (int b = 0; b < 5; b++)
+        {
+            var art = skin.For((Biome)b);
+            var list = new List<Sprite>();
+            if (art.groundTiles != null) foreach (var s in art.groundTiles) if (s != null) list.Add(s);
+            tints[b] = art.groundTint;
+            if (list.Count == 0) { list.Add(FallbackTileSprite((Biome)b)); tints[b] = Color.white; }
+            sets[b] = new Tile[list.Count];
+            for (int i = 0; i < list.Count; i++) sets[b][i] = MakeTile(list[i], cs);
+        }
+        Color chasm = new Color(0.3f, 0.28f, 0.32f, 1f);   // ô ngoài mép map tối hẳn đi
+
+        float half = Half;
+        int n = Mathf.CeilToInt((half + 5f) / cs);
+        for (int x = -n; x < n; x++)
+        {
+            for (int y = -n; y < n; y++)
+            {
+                Vector2 c = new Vector2((x + 0.5f) * cs, (y + 0.5f) * cs);
+                bool outside = Mathf.Max(Mathf.Abs(c.x), Mathf.Abs(c.y)) > half + cs * 0.5f;
+                Vector2 bp = new Vector2(Mathf.Clamp(c.x, -half, half), Mathf.Clamp(c.y, -half, half));
+                int b = (int)BiomeAt(bp);
+                var cell = new Vector3Int(x, y, 0);
+                var set = sets[b];
+                tm.SetTile(cell, set[artRng.Next(set.Length)]);
+                // tô màu từng ô (nhuộm theo vùng + chút loang lổ cho đỡ lặp)
+                float k = 0.9f + 0.2f * Perlin(c * 0.25f);
+                Color col = tints[b] * k;
+                if (outside) col *= chasm;
+                col.a = 1f;
+                tm.SetColor(cell, col);
+            }
+        }
+    }
+
+    Tile MakeTile(Sprite s, float cellSize)
+    {
+        var t = ScriptableObject.CreateInstance<Tile>();
+        t.hideFlags = HideFlags.HideAndDontSave;
+        t.sprite = s;
+        t.color = Color.white;
+        Vector3 b = s.bounds.size;
+        t.transform = Matrix4x4.Scale(new Vector3(cellSize / Mathf.Max(0.001f, b.x), cellSize / Mathf.Max(0.001f, b.y), 1f));
+        t.flags = TileFlags.LockTransform;   // không khoá màu -> tô màu từng ô bằng SetColor
+        owned.Add(t);
+        return t;
+    }
+
+    // Ô gạch 16x16 màu của vùng (dùng khi vùng đó chưa gắn ảnh)
+    Sprite FallbackTileSprite(Biome b)
+    {
+        const int N = 16;
+        var tex = new Texture2D(N, N, TextureFormat.RGBA32, false);
+        tex.hideFlags = HideFlags.HideAndDontSave;
+        tex.filterMode = FilterMode.Point;
+        var px = new Color32[N * N];
+        Color baseC = GroundColors[(int)b];
+        for (int y = 0; y < N; y++)
+            for (int x = 0; x < N; x++)
+            {
+                float k = 0.88f + 0.2f * Hash(x + (int)b * 97, y);
+                if (x == 0 || y == 0) k *= 0.85f;
+                Color c = baseC * k; c.a = 1f;
+                px[y * N + x] = c;
+            }
+        tex.SetPixels32(px);
+        tex.Apply();
+        var s = Sprite.Create(tex, new Rect(0, 0, N, N), new Vector2(0.5f, 0.5f), N);
+        s.hideFlags = HideFlags.HideAndDontSave;
+        owned.Add(tex);
+        owned.Add(s);
+        return s;
     }
 
     Color GroundColor(Vector2 p, int ix, int iy, float edge, List<Vector3> craterList)
@@ -324,6 +429,40 @@ public class World : MonoBehaviour
         Vector2 at = new Vector2(0f, 1.5f);
         var pod = Boot.New("Crash Pod", parent).transform;
         pod.localPosition = at;
+        if (skin != null && skin.crashPod != null)
+        {
+            Shadow(pod, 1.6f);
+            SkinSprite(pod, "Pod", skin.crashPod, skin.structureTint, 4.2f, 5, false);
+        }
+        else BuildPodShape(pod);
+        Solids.Add(new Solid(at, 1.6f));
+
+        // Vòng vùng an toàn
+        Art.Put(parent, "Safe Zone", Art.ThinRing, new Color(0.4f, 0.9f, 1f, 0.35f), Vector2.zero,
+                Vector2.one * SafeRadius * 2f, -55);
+
+        // Mảnh vỡ văng quanh tàu (chỉ trang trí)
+        var debris = skin != null ? skin.crashSite.decor : null;
+        for (int i = 0; i < 12; i++)
+        {
+            float a = Rand(0f, Mathf.PI * 2f);
+            Vector2 p = at + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * Rand(2.6f, 7f);
+            float g = Rand(0.35f, 0.6f);
+            float w = Rand(0.2f, 0.5f), h = Rand(0.15f, 0.35f), ang = Rand(0f, 360f);
+            Sprite ds = RustfallSkin.Pick(debris, artRng);
+            if (ds != null)
+            {
+                var sr = SkinSprite(parent, "Debris", ds, skin.crashSite.decorTint, 0.4f + w, -40, true);
+                sr.transform.localPosition = p;
+                sr.transform.localRotation = Quaternion.Euler(0f, 0f, ang);
+            }
+            else
+                Art.Put(parent, "Debris", Art.Square, new Color(g, g, g + 0.05f), p, new Vector2(w, h), -40, ang);
+        }
+    }
+
+    void BuildPodShape(Transform pod)
+    {
         Art.Put(pod, "Shadow", Art.Circle, new Color(0, 0, 0, 0.35f), new Vector2(0.3f, -0.4f), new Vector2(3.6f, 2.2f), -20);
         Art.Put(pod, "Fin L", Art.Triangle, new Color(0.75f, 0.32f, 0.22f), new Vector2(-1.6f, -0.5f), new Vector2(1.3f, 1.3f), 4, 125f);
         Art.Put(pod, "Fin R", Art.Triangle, new Color(0.75f, 0.32f, 0.22f), new Vector2(1.6f, -0.5f), new Vector2(1.3f, 1.3f), 4, -125f);
@@ -333,21 +472,6 @@ public class World : MonoBehaviour
         Art.Put(pod, "Window Shine", Art.Circle, Color.white, new Vector2(0.3f, 0.42f), new Vector2(0.25f, 0.25f), 8);
         Art.Put(pod, "Smoke 1", Art.Circle, new Color(0.15f, 0.15f, 0.18f, 0.45f), new Vector2(-0.9f, 1.4f), new Vector2(1.1f, 1.1f), 9);
         Art.Put(pod, "Smoke 2", Art.Circle, new Color(0.15f, 0.15f, 0.18f, 0.3f), new Vector2(-1.3f, 2.3f), new Vector2(1.5f, 1.5f), 9);
-        Solids.Add(new Solid(at, 1.6f));
-
-        // Vòng vùng an toàn
-        Art.Put(parent, "Safe Zone", Art.ThinRing, new Color(0.4f, 0.9f, 1f, 0.35f), Vector2.zero,
-                Vector2.one * SafeRadius * 2f, -55);
-
-        // Mảnh vỡ văng quanh tàu (chỉ trang trí)
-        for (int i = 0; i < 12; i++)
-        {
-            float a = Rand(0f, Mathf.PI * 2f);
-            Vector2 p = at + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * Rand(2.6f, 7f);
-            float g = Rand(0.35f, 0.6f);
-            Art.Put(parent, "Debris", Art.Square, new Color(g, g, g + 0.05f), p,
-                    new Vector2(Rand(0.2f, 0.5f), Rand(0.15f, 0.35f)), -40, Rand(0f, 360f));
-        }
     }
 
     // ---------------- 4 trạm phát sóng (sau này: nhiệm vụ / mở khoá robot) ----------------
@@ -364,10 +488,18 @@ public class World : MonoBehaviour
             t.localPosition = p;
             Art.Put(t, "Glow", Art.Glow, new Color(acc.r, acc.g, acc.b, 0.35f), new Vector2(0f, 1.2f), new Vector2(5f, 5f), 3);
             Art.Put(t, "Shadow", Art.Circle, new Color(0, 0, 0, 0.35f), new Vector2(0.3f, -0.4f), new Vector2(2.8f, 1.6f), -20);
-            Art.Put(t, "Base", Art.Diamond, new Color(0.22f, 0.22f, 0.27f), Vector2.zero, new Vector2(2.8f, 2.2f), 5);
-            Art.Put(t, "Pillar", Art.Square, new Color(0.48f, 0.50f, 0.56f), new Vector2(0f, 0.9f), new Vector2(0.55f, 2f), 6);
-            Art.Put(t, "Dish", Art.Triangle, new Color(0.62f, 0.64f, 0.70f), new Vector2(0f, 2.05f), new Vector2(1.2f, 0.7f), 6, 180f);
-            Art.Put(t, "Beacon", Art.Circle, acc, new Vector2(0f, 2.3f), new Vector2(0.6f, 0.6f), 7);
+            if (skin != null && skin.relayTower != null)
+            {
+                SkinSprite(t, "Tower", skin.relayTower, skin.structureTint, 3f, 5, false);
+                Art.Put(t, "Beacon", Art.Circle, acc, new Vector2(0f, 0f), new Vector2(0.5f, 0.5f), 7);
+            }
+            else
+            {
+                Art.Put(t, "Base", Art.Diamond, new Color(0.22f, 0.22f, 0.27f), Vector2.zero, new Vector2(2.8f, 2.2f), 5);
+                Art.Put(t, "Pillar", Art.Square, new Color(0.48f, 0.50f, 0.56f), new Vector2(0f, 0.9f), new Vector2(0.55f, 2f), 6);
+                Art.Put(t, "Dish", Art.Triangle, new Color(0.62f, 0.64f, 0.70f), new Vector2(0f, 2.05f), new Vector2(1.2f, 0.7f), 6, 180f);
+                Art.Put(t, "Beacon", Art.Circle, acc, new Vector2(0f, 2.3f), new Vector2(0.6f, 0.6f), 7);
+            }
             Solids.Add(new Solid(p, 1.3f));
             Relays.Add(p);
         }
@@ -388,8 +520,13 @@ public class World : MonoBehaviour
             var t = Boot.New("Monster Nest", parent).transform;
             t.localPosition = p;
             Art.Put(t, "Glow", Art.Glow, new Color(0.9f, 0.1f, 0.15f, 0.45f), Vector2.zero, new Vector2(4.2f, 4.2f), -46);
-            Art.Put(t, "Hole", Art.Circle, new Color(0.06f, 0.02f, 0.04f), Vector2.zero, new Vector2(2.4f, 2.0f), -45);
-            Art.Put(t, "Rim", Art.Ring, new Color(0.75f, 0.15f, 0.15f, 0.9f), Vector2.zero, new Vector2(2.8f, 2.4f), -44);
+            if (skin != null && skin.monsterNest != null)
+                SkinSprite(t, "Nest", skin.monsterNest, Color.white, 2.8f, -45, false);
+            else
+            {
+                Art.Put(t, "Hole", Art.Circle, new Color(0.06f, 0.02f, 0.04f), Vector2.zero, new Vector2(2.4f, 2.0f), -45);
+                Art.Put(t, "Rim", Art.Ring, new Color(0.75f, 0.15f, 0.15f, 0.9f), Vector2.zero, new Vector2(2.8f, 2.4f), -44);
+            }
             Art.Put(t, "Eyes L", Art.Circle, new Color(1f, 0.3f, 0.2f), new Vector2(-0.25f, 0.1f), new Vector2(0.18f, 0.12f), -43);
             Art.Put(t, "Eyes R", Art.Circle, new Color(1f, 0.3f, 0.2f), new Vector2(0.25f, 0.1f), new Vector2(0.18f, 0.12f), -43);
             Nests.Add(p);
@@ -419,16 +556,22 @@ public class World : MonoBehaviour
 
             var t = Boot.New(label, parent).transform;
             t.localPosition = p;
+            Hazards.Add(new Hazard { pos = p, radius = r, slow = slow, dps = dps });
+            placed++;
+            Sprite hs = skin == null ? null : (biome == Biome.ToxicMarsh ? skin.toxicPool : skin.tarPit);
+            if (hs != null)
+            {
+                SkinSprite(t, "Pool", hs, Color.white, r * 2.1f, -60, true);
+                continue;
+            }
             Art.Put(t, "Edge", Art.Circle, outer, Vector2.zero, new Vector2(r * 2f + 0.8f, r * 1.7f + 0.8f), -61);
             Art.Put(t, "Pool", Art.Circle, inner, Vector2.zero, new Vector2(r * 2f, r * 1.7f), -60);
             for (int i = 0; i < 3; i++)
             {
-                Vector2 o = new Vector2(Rand(-0.6f, 0.6f) * r, Rand(-0.5f, 0.5f) * r);
+                Vector2 o = new Vector2(ARand(-0.6f, 0.6f) * r, ARand(-0.5f, 0.5f) * r);
                 Color bc = Color.Lerp(inner, Color.white, 0.35f);
-                Art.Put(t, "Bubble", Art.Ring, bc, o, Vector2.one * Rand(0.2f, 0.45f), -59);
+                Art.Put(t, "Bubble", Art.Ring, bc, o, Vector2.one * ARand(0.2f, 0.45f), -59);
             }
-            Hazards.Add(new Hazard { pos = p, radius = r, slow = slow, dps = dps });
-            placed++;
         }
     }
 
@@ -450,7 +593,13 @@ public class World : MonoBehaviour
 
             var t = Boot.New(b.ToString() + " Obstacle", parent).transform;
             t.localPosition = p;
-            switch (b)
+            Sprite os = skin != null ? RustfallSkin.Pick(skin.For(b).obstacles, artRng) : null;
+            if (os != null)
+            {
+                Shadow(t, r);
+                SkinSprite(t, "Sprite", os, skin.For(b).obstacleTint, 2.3f * r, 5, true);
+            }
+            else switch (b)
             {
                 case Biome.RustDunes: Boulder(t, r); break;
                 case Biome.CrystalField: Crystal(t, r); break;
@@ -471,7 +620,7 @@ public class World : MonoBehaviour
     {
         t.name = "Boulder";
         Shadow(t, r);
-        float v = Rand(-0.04f, 0.04f);
+        float v = ARand(-0.04f, 0.04f);
         Art.Put(t, "Rock", Art.Circle, new Color(0.36f + v, 0.22f + v, 0.15f + v), Vector2.zero, new Vector2(2f * r, 1.8f * r), 5);
         Art.Put(t, "Top", Art.Circle, new Color(0.50f + v, 0.32f + v, 0.21f + v), new Vector2(-0.22f, 0.22f) * r, new Vector2(1.3f * r, 1.1f * r), 6);
         Art.Put(t, "Pebble", Art.Circle, new Color(0.30f, 0.18f, 0.12f), new Vector2(0.9f, -0.6f) * r, Vector2.one * 0.5f * r, 5);
@@ -497,8 +646,8 @@ public class World : MonoBehaviour
         Art.Put(t, "Cap", Art.Circle, new Color(0.52f, 0.24f, 0.58f), new Vector2(0f, 0.2f) * r, new Vector2(2.2f * r, 1.6f * r), 6);
         for (int i = 0; i < 4; i++)
         {
-            Vector2 o = new Vector2(Rand(-0.7f, 0.7f), Rand(0f, 0.6f)) * r;
-            Art.Put(t, "Spot", Art.Circle, new Color(0.85f, 1f, 0.4f), o, Vector2.one * Rand(0.18f, 0.32f) * r, 7);
+            Vector2 o = new Vector2(ARand(-0.7f, 0.7f), ARand(0f, 0.6f)) * r;
+            Art.Put(t, "Spot", Art.Circle, new Color(0.85f, 1f, 0.4f), o, Vector2.one * ARand(0.18f, 0.32f) * r, 7);
         }
     }
 
@@ -508,10 +657,10 @@ public class World : MonoBehaviour
         Shadow(t, r);
         for (int i = 0; i < 4; i++)
         {
-            float g = Rand(0.30f, 0.50f);
+            float g = ARand(0.30f, 0.50f);
             Color c = i % 2 == 0 ? new Color(g, g, g + 0.04f) : new Color(g + 0.15f, g * 0.6f, g * 0.4f);
-            Vector2 o = new Vector2(Rand(-0.45f, 0.45f), Rand(-0.4f, 0.4f)) * r;
-            Art.Put(t, "Plate", Art.Square, c, o, new Vector2(Rand(0.8f, 1.3f) * r, Rand(0.5f, 0.9f) * r), 5 + i, Rand(0f, 360f));
+            Vector2 o = new Vector2(ARand(-0.45f, 0.45f), ARand(-0.4f, 0.4f)) * r;
+            Art.Put(t, "Plate", Art.Square, c, o, new Vector2(ARand(0.8f, 1.3f) * r, ARand(0.5f, 0.9f) * r), 5 + i, ARand(0f, 360f));
         }
         Art.Put(t, "Wheel", Art.Ring, new Color(0.12f, 0.12f, 0.14f), new Vector2(0.4f, 0.35f) * r, Vector2.one * 0.8f * r, 9);
     }
@@ -525,19 +674,26 @@ public class World : MonoBehaviour
         {
             Vector2 p = new Vector2(Rand(-lim, lim), Rand(-lim, lim));
             Biome b = BiomeAt(p);
+            Sprite ds = skin != null ? RustfallSkin.Pick(skin.For(b).decor, artRng) : null;
+            if (ds != null)
+            {
+                var sr = SkinSprite(parent, "Decor", ds, skin.For(b).decorTint, ARand(0.4f, 0.9f), -40, true);
+                sr.transform.localPosition = p;
+                continue;
+            }
             switch (b)
             {
                 case Biome.RustDunes:
-                    Art.Put(parent, "Pebble", Art.Circle, new Color(0.30f, 0.17f, 0.11f), p, Vector2.one * Rand(0.15f, 0.35f), -40);
+                    Art.Put(parent, "Pebble", Art.Circle, new Color(0.30f, 0.17f, 0.11f), p, Vector2.one * ARand(0.15f, 0.35f), -40);
                     break;
                 case Biome.CrystalField:
-                    Art.Put(parent, "Shardlet", Art.Diamond, new Color(0.5f, 0.85f, 1f, 0.85f), p, new Vector2(0.15f, 0.4f), -40, Rand(-25f, 25f));
+                    Art.Put(parent, "Shardlet", Art.Diamond, new Color(0.5f, 0.85f, 1f, 0.85f), p, new Vector2(0.15f, 0.4f), -40, ARand(-25f, 25f));
                     break;
                 case Biome.ToxicMarsh:
-                    Art.Put(parent, "Spore", Art.Circle, new Color(0.6f, 1f, 0.35f, 0.5f), p, Vector2.one * Rand(0.12f, 0.25f), -40);
+                    Art.Put(parent, "Spore", Art.Circle, new Color(0.6f, 1f, 0.35f, 0.5f), p, Vector2.one * ARand(0.12f, 0.25f), -40);
                     break;
                 case Biome.ScrapYard:
-                    Art.Put(parent, "Bolt", Art.Square, new Color(0.55f, 0.55f, 0.58f), p, Vector2.one * Rand(0.12f, 0.22f), -40, Rand(0f, 90f));
+                    Art.Put(parent, "Bolt", Art.Square, new Color(0.55f, 0.55f, 0.58f), p, Vector2.one * ARand(0.12f, 0.22f), -40, ARand(0f, 90f));
                     break;
             }
         }
@@ -562,6 +718,8 @@ public class World : MonoBehaviour
         float r = Rand(1.1f, 1.7f);
         var t = Boot.New("Cliff", parent).transform;
         t.localPosition = p;
+        Sprite bs = skin != null ? RustfallSkin.Pick(skin.borderRocks, artRng) : null;
+        if (bs != null) { SkinSprite(t, "Rock", bs, skin.borderTint, 2.2f * r, 8, true); return; }
         Art.Put(t, "Rock", Art.Circle, new Color(0.14f, 0.11f, 0.13f), Vector2.zero, new Vector2(2f * r, 1.8f * r), 8);
         Art.Put(t, "Top", Art.Circle, new Color(0.22f, 0.18f, 0.19f), new Vector2(-0.2f, 0.25f) * r, new Vector2(1.2f * r, 1f * r), 9);
     }
@@ -690,6 +848,16 @@ public class World : MonoBehaviour
     //  Tiện ích
     // =====================================================================
     float Rand(float a, float b) { return a + (float)rng.NextDouble() * (b - a); }
+    float ARand(float a, float b) { return a + (float)artRng.NextDouble() * (b - a); }
+
+    // Đặt 1 ảnh từ skin, co giãn để cạnh dài nhất = size
+    SpriteRenderer SkinSprite(Transform parent, string name, Sprite s, Color tint, float size, int order, bool randomFlip)
+    {
+        var sr = Art.Put(parent, name, s, tint, Vector2.zero, Vector2.one, order);
+        Art.Fit(sr, size);
+        if (randomFlip && artRng.NextDouble() < 0.5) sr.flipX = true;
+        return sr;
+    }
 
     static float Perlin(Vector2 p) { return Mathf.PerlinNoise(p.x + noiseOff.x, p.y + noiseOff.y); }
 

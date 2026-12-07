@@ -1,0 +1,110 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f3163e9e4ebe3dc40987cde066ac7c8f, type: 3}
+  m_Name: RustfallSkin
+  m_EditorClassIdentifier: Assembly-CSharp::RustfallSkin
+  useTileGround: 0
+  tileWorldSize: 1
+  crashSite:
+    groundTiles:
+    - {fileID: 21300000, guid: e86567a5c4c106a4e97c33c4a12dcc25, type: 3}
+    - {fileID: 21300000, guid: 59a7d31a7d2057b40be9b8c848283143, type: 3}
+    groundTint: {r: 0.42, g: 0.46, b: 0.56, a: 1}
+    obstacles: []
+    obstacleTint: {r: 1, g: 1, b: 1, a: 1}
+    decor:
+    - {fileID: 21300000, guid: 5baa4e1d5b5a28c46a0003a5dee3fb1f, type: 3}
+    - {fileID: 21300000, guid: 06de5d3c95d96864d8fcdd6609a89ef3, type: 3}
+    - {fileID: 21300000, guid: 2217c62b1b80abc44adf8356327b62fa, type: 3}
+    decorTint: {r: 1, g: 1, b: 1, a: 1}
+  rustDunes:
+    groundTiles:
+    - {fileID: 21300000, guid: 3fdf46bc3c6db4b4e829c0c121dd63f3, type: 3}
+    - {fileID: 21300000, guid: 367d81c790140a34e81da437233fa4cf, type: 3}
+    groundTint: {r: 0.78, g: 0.62, b: 0.58, a: 1}
+    obstacles:
+    - {fileID: 21300000, guid: 9c99e7ba1509b034d88b33fa5de6d4ac, type: 3}
+    - {fileID: 21300000, guid: 1e46859e6ca737247ab041648956541b, type: 3}
+    - {fileID: 21300000, guid: db7b3b9f277a43243b8870f87a9ea342, type: 3}
+    - {fileID: 21300000, guid: 326a93c0dec314b4ba681920f866e7b4, type: 3}
+    - {fileID: 21300000, guid: 1f59469331856244a8e29c2822ca6108, type: 3}
+    obstacleTint: {r: 1, g: 1, b: 1, a: 1}
+    decor:
+    - {fileID: 21300000, guid: a47f7b54e5dc9d540aa54039c79a2c36, type: 3}
+    - {fileID: 21300000, guid: c82af22c334e2964ea0e0233dcf7c413, type: 3}
+    - {fileID: 21300000, guid: 59a142f89d3d1974096aa53d16e079c4, type: 3}
+    decorTint: {r: 1, g: 1, b: 1, a: 0.85}
+  crystalField:
+    groundTiles:
+    - {fileID: 21300000, guid: 7866438c476a98049a3829d6e66d65e8, type: 3}
+    - {fileID: 21300000, guid: 1c6f73b72b7243f4d995ec062aed08a3, type: 3}
+    groundTint: {r: 0.38, g: 0.46, b: 0.82, a: 1}
+    obstacles:
+    - {fileID: 21300000, guid: dec38f63f09746d4892156e34d2ea84c, type: 3}
+    - {fileID: 21300000, guid: 38588cd7e678dd84ea4b2e1623280c12, type: 3}
+    - {fileID: 21300000, guid: d85058c1dc894864ea55d20deb3c0233, type: 3}
+    - {fileID: 21300000, guid: bc06aa05a6b22514aa2260ba828300ec, type: 3}
+    - {fileID: 21300000, guid: a0d1bb021b1dbe349bd125e498ca465c, type: 3}
+    obstacleTint: {r: 0.85, g: 0.92, b: 1, a: 1}
+    decor:
+    - {fileID: 21300000, guid: cd08fc7c07bae0e42a89706af92ba7cd, type: 3}
+    decorTint: {r: 0.8, g: 0.9, b: 1, a: 1}
+  toxicMarsh:
+    groundTiles:
+    - {fileID: 21300000, guid: cd7fbd88f57cbf1489f0d11666d13244, type: 3}
+    - {fileID: 21300000, guid: f9617708f170706498b514d32484a53a, type: 3}
+    groundTint: {r: 0.32, g: 0.45, b: 0.3, a: 1}
+    obstacles:
+    - {fileID: 21300000, guid: 3aecc315c1dac9f419d4af9fa5a84cfd, type: 3}
+    - {fileID: 21300000, guid: 6b475d2e95e9550479be241ec0ec05f5, type: 3}
+    - {fileID: 21300000, guid: 7614a88be3c599e449a60e25e125d151, type: 3}
+    obstacleTint: {r: 1, g: 1, b: 1, a: 1}
+    decor:
+    - {fileID: 21300000, guid: f37e0a3a14b2d704eb6c0a1bf92c27b8, type: 3}
+    - {fileID: 21300000, guid: bac3d8f84968a214ea8478f3bce01500, type: 3}
+    - {fileID: 21300000, guid: c4cce60affab64446889c5aecd2ae7d7, type: 3}
+    - {fileID: 21300000, guid: 7f8de769a4852ab4784667b3e72fb511, type: 3}
+    decorTint: {r: 1, g: 1, b: 1, a: 1}
+  scrapYard:
+    groundTiles:
+    - {fileID: 21300000, guid: e86567a5c4c106a4e97c33c4a12dcc25, type: 3}
+    - {fileID: 21300000, guid: 59a7d31a7d2057b40be9b8c848283143, type: 3}
+    groundTint: {r: 0.46, g: 0.42, b: 0.4, a: 1}
+    obstacles:
+    - {fileID: 21300000, guid: fe8efe6c1ac9ca04eaa44869bb93e786, type: 3}
+    - {fileID: 21300000, guid: 91363e3fcf7462147b257afa8e66c516, type: 3}
+    - {fileID: 21300000, guid: 37e5eae2054887f46b75b9af4f300baf, type: 3}
+    - {fileID: 21300000, guid: e2c41fa06f1c5ec4ea75358a27b01a1e, type: 3}
+    - {fileID: 21300000, guid: 6c85eb24eec3a7f4897ea31c965f031d, type: 3}
+    obstacleTint: {r: 1, g: 1, b: 1, a: 1}
+    decor:
+    - {fileID: 21300000, guid: 5baa4e1d5b5a28c46a0003a5dee3fb1f, type: 3}
+    - {fileID: 21300000, guid: 4c7553b07e873ea4696972632d0a286e, type: 3}
+    - {fileID: 21300000, guid: 8685168c9a815cc41a1132c01dec2407, type: 3}
+    - {fileID: 21300000, guid: 9ed82f22930ca3b44b2a274562c84c80, type: 3}
+    decorTint: {r: 1, g: 1, b: 1, a: 0.9}
+  structureTint: {r: 0.72, g: 0.76, b: 0.84, a: 1}
+  crashPod: {fileID: 21300000, guid: 47f89b9b7c04f3a469ed08e9ac7df66b, type: 3}
+  relayTower: {fileID: 21300000, guid: 02759d83d3043ae4eb6082fa1ab5e788, type: 3}
+  monsterNest: {fileID: 0}
+  toxicPool: {fileID: 0}
+  tarPit: {fileID: 21300000, guid: d44b9c4b4fdcbec4baf6d5156a1cc15e, type: 3}
+  borderRocks:
+  - {fileID: 21300000, guid: 38588cd7e678dd84ea4b2e1623280c12, type: 3}
+  - {fileID: 21300000, guid: d85058c1dc894864ea55d20deb3c0233, type: 3}
+  - {fileID: 21300000, guid: bc06aa05a6b22514aa2260ba828300ec, type: 3}
+  borderTint: {r: 0.42, g: 0.4, b: 0.48, a: 1}
+  robot: {fileID: 21300000, guid: c847c5b5f9812ad44b294e26f95b8304, type: 3}
+  robotTint: {r: 0.55, g: 0.85, b: 1, a: 1}
+  robotFacesUp: 0
+  rotateRobot: 1
+  robotSize: 1.1

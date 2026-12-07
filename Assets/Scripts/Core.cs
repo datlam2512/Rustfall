@@ -213,6 +213,21 @@ public static class Art
         return sr;
     }
 
+    // Co giãn ảnh sao cho cạnh dài nhất = size (đơn vị ô), dù ảnh gốc to hay nhỏ
+    public static void Fit(SpriteRenderer sr, float size)
+    {
+        if (sr == null || sr.sprite == null) return;
+        // Đo theo phần ảnh thật (bỏ viền trong suốt) nhờ lưới đỉnh "Tight" của sprite
+        Vector2[] v = sr.sprite.vertices;
+        Vector2 lo = new Vector2(float.MaxValue, float.MaxValue), hi = -lo;
+        for (int i = 0; i < v.Length; i++) { lo = Vector2.Min(lo, v[i]); hi = Vector2.Max(hi, v[i]); }
+        Vector2 b = v.Length > 0 ? hi - lo : (Vector2)sr.sprite.bounds.size;
+        float m = Mathf.Max(b.x, b.y);
+        if (m <= 0f) return;
+        float k = size / m;
+        sr.transform.localScale = new Vector3(k, k, 1f);
+    }
+
     // Huỷ an toàn cả lúc Edit lẫn lúc Play
     public static void Kill(Object o)
     {

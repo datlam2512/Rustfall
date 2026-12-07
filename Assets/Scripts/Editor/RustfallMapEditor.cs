@@ -81,6 +81,32 @@ public static class RustfallSceneSetup
         world.Build();
     }
 
+    public const string SkinPath = "Assets/Art/RustfallSkin.asset";
+
+    [MenuItem("Rustfall/Tạo file Skin (gắn ảnh)", priority = 20)]
+    public static void CreateSkin()
+    {
+        var skin = AssetDatabase.LoadAssetAtPath<RustfallSkin>(SkinPath);
+        if (skin == null)
+        {
+            if (!AssetDatabase.IsValidFolder("Assets/Art")) AssetDatabase.CreateFolder("Assets", "Art");
+            skin = ScriptableObject.CreateInstance<RustfallSkin>();
+            AssetDatabase.CreateAsset(skin, SkinPath);
+            AssetDatabase.SaveAssets();
+        }
+        var world = Object.FindAnyObjectByType<World>();
+        if (world != null && world.skin != skin)
+        {
+            Undo.RecordObject(world, "Assign Skin");
+            world.skin = skin;
+            EditorUtility.SetDirty(world);
+            EditorSceneManager.MarkSceneDirty(world.gameObject.scene);
+            world.Build();
+        }
+        Selection.activeObject = skin;
+        EditorGUIUtility.PingObject(skin);
+    }
+
     [MenuItem("Rustfall/Xem toàn bộ map", priority = 2)]
     public static void FrameMap()
     {

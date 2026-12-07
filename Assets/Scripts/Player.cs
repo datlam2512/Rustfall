@@ -46,6 +46,10 @@ public class Player : MonoBehaviour
     Transform eye;
     Vector2 eyeDir = Vector2.up;
     float invuln;
+    bool skinSprite;        // đang dùng ảnh robot từ skin
+    bool rotateBody;
+    float faceOffset;
+    Color skinTint = Color.white;
 
     public string Form { get { return Title == "" ? BaseName : BaseName + " - " + Title; } }
 
@@ -82,7 +86,7 @@ public class Player : MonoBehaviour
         transform.position = World.PlayerSpawn;
         World.Target = transform;
         if (Body == null) BuildVisual();
-        Body.color = BodyColor;
+        Body.color = skinSprite ? skinTint : BodyColor;
     }
 
     // ---------------- Hình robot (vẽ bằng code) ----------------
@@ -95,10 +99,35 @@ public class Player : MonoBehaviour
         }
     }
 
+    // Lấy skin từ World (World có thể chưa bật khi Player bật trước)
+    static RustfallSkin CurrentSkin()
+    {
+        var w = World.Instance != null ? World.Instance : Object.FindAnyObjectByType<World>();
+        return w != null ? w.skin : null;
+    }
+
+    public void RebuildVisual() { BuildVisual(); }
+
     void BuildVisual()
     {
         ClearVisual();
+        eye = null;
+        skinSprite = false;
         var v = Boot.New(VisualName, transform).transform;
+        var skin = CurrentSkin();
+        if (skin != null && skin.robot != null)
+        {
+            // Robot dùng ảnh thật (Kenney...)
+            skinSprite = true;
+            faceOffset = skin.robotFacesUp ? -90f : 0f;
+            rotateBody = skin.rotateRobot;
+            Art.Put(v, "Shadow", Art.Circle, new Color(0, 0, 0, 0.35f), new Vector2(0.05f, -0.12f), new Vector2(0.9f, 0.9f) * skin.robotSize, 9);
+            skinTint = skin.robotTint;
+            Body = Art.Put(v, "Body", skin.robot, skinTint, Vector2.zero, Vector2.one, 10);
+            Art.Fit(Body, skin.robotSize);
+            return;
+        }
+
         Art.Put(v, "Shadow", Art.Circle, new Color(0, 0, 0, 0.35f), new Vector2(0f, -0.45f), new Vector2(0.95f, 0.4f), 9);
         Art.Put(v, "Tread L", Art.Square, new Color(0.15f, 0.16f, 0.2f), new Vector2(-0.43f, -0.02f), new Vector2(0.22f, 0.85f), 9);
         Art.Put(v, "Tread R", Art.Square, new Color(0.15f, 0.16f, 0.2f), new Vector2(0.43f, -0.02f), new Vector2(0.22f, 0.85f), 9);
@@ -127,13 +156,20 @@ public class Player : MonoBehaviour
 
         // con mắt nhìn theo hướng đi
         if (move.sqrMagnitude > 0.01f) eyeDir = move.normalized;
-        eye.localPosition = Vector3.Lerp(eye.localPosition, (Vector3)(eyeDir * 0.2f), 12f * dt);
+        if (eye != null)
+            eye.localPosition = Vector3.Lerp(eye.localPosition, (Vector3)(eyeDir * 0.2f), 12f * dt);
+        if (skinSprite && rotateBody)   // ảnh robot quay theo hướng chạy
+        {
+            float ang = Mathf.Atan2(eyeDir.y, eyeDir.x) * Mathf.Rad2Deg + faceOffset;
+            Body.transform.localRotation = Quaternion.Slerp(Body.transform.localRotation, Quaternion.Euler(0f, 0f, ang), 14f * dt);
+        }
 
         if (S.regen > 0f) Heal(S.regen * dt);
 
         invuln -= dt;
         bool flashing = invuln > 0f && ((int)(invuln * 20f) % 2 == 0);
-        Color baseCol = dps > 0f ? Color.Lerp(BodyColor, new Color(0.5f, 1f, 0.3f), 0.5f) : BodyColor;
+        Color normal = skinSprite ? skinTint : BodyColor;
+        Color baseCol = dps > 0f ? Color.Lerp(normal, new Color(0.5f, 1f, 0.3f), 0.5f) : normal;
         Body.color = flashing ? Color.white : baseCol;
     }
 
