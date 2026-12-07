@@ -336,7 +336,7 @@ public class World : MonoBehaviour
         Solids.Add(new Solid(at, 1.6f));
 
         // Vòng vùng an toàn
-        Art.Put(parent, "Safe Zone", Art.Ring, new Color(0.4f, 0.9f, 1f, 0.12f), Vector2.zero,
+        Art.Put(parent, "Safe Zone", Art.ThinRing, new Color(0.4f, 0.9f, 1f, 0.35f), Vector2.zero,
                 Vector2.one * SafeRadius * 2f, -55);
 
         // Mảnh vỡ văng quanh tàu (chỉ trang trí)
@@ -362,7 +362,7 @@ public class World : MonoBehaviour
             Color acc = AccentColors[(int)b];
             var t = Boot.New("Relay Tower - " + BiomeNames[(int)b], parent).transform;
             t.localPosition = p;
-            Art.Put(t, "Glow", Art.Circle, new Color(acc.r, acc.g, acc.b, 0.15f), new Vector2(0f, 1.2f), new Vector2(4f, 4f), 3);
+            Art.Put(t, "Glow", Art.Glow, new Color(acc.r, acc.g, acc.b, 0.35f), new Vector2(0f, 1.2f), new Vector2(5f, 5f), 3);
             Art.Put(t, "Shadow", Art.Circle, new Color(0, 0, 0, 0.35f), new Vector2(0.3f, -0.4f), new Vector2(2.8f, 1.6f), -20);
             Art.Put(t, "Base", Art.Diamond, new Color(0.22f, 0.22f, 0.27f), Vector2.zero, new Vector2(2.8f, 2.2f), 5);
             Art.Put(t, "Pillar", Art.Square, new Color(0.48f, 0.50f, 0.56f), new Vector2(0f, 0.9f), new Vector2(0.55f, 2f), 6);
@@ -387,7 +387,7 @@ public class World : MonoBehaviour
             Vector2 p = dir * Mathf.Min(k, r * 1.25f);
             var t = Boot.New("Monster Nest", parent).transform;
             t.localPosition = p;
-            Art.Put(t, "Glow", Art.Circle, new Color(0.9f, 0.1f, 0.15f, 0.18f), Vector2.zero, new Vector2(4.2f, 4.2f), -46);
+            Art.Put(t, "Glow", Art.Glow, new Color(0.9f, 0.1f, 0.15f, 0.45f), Vector2.zero, new Vector2(4.2f, 4.2f), -46);
             Art.Put(t, "Hole", Art.Circle, new Color(0.06f, 0.02f, 0.04f), Vector2.zero, new Vector2(2.4f, 2.0f), -45);
             Art.Put(t, "Rim", Art.Ring, new Color(0.75f, 0.15f, 0.15f, 0.9f), Vector2.zero, new Vector2(2.8f, 2.4f), -44);
             Art.Put(t, "Eyes L", Art.Circle, new Color(1f, 0.3f, 0.2f), new Vector2(-0.25f, 0.1f), new Vector2(0.18f, 0.12f), -43);
@@ -400,7 +400,7 @@ public class World : MonoBehaviour
     void BuildHazards(Transform parent)
     {
         PlaceHazards(parent, Biome.ToxicMarsh, toxicPools, 1.4f, 2.6f, 0.55f, 4f,
-                     new Color(0.35f, 0.95f, 0.25f, 0.22f), new Color(0.25f, 0.70f, 0.18f, 0.65f), "Toxic Pool");
+                     new Color(0.30f, 0.80f, 0.20f, 0.12f), new Color(0.16f, 0.45f, 0.12f, 0.85f), "Toxic Pool");
         PlaceHazards(parent, Biome.RustDunes, tarPits, 1.2f, 2.0f, 0.6f, 0f,
                      new Color(0.05f, 0.03f, 0.02f, 0.35f), new Color(0.10f, 0.06f, 0.05f, 0.9f), "Tar Pit");
     }
@@ -480,7 +480,7 @@ public class World : MonoBehaviour
     void Crystal(Transform t, float r)
     {
         t.name = "Crystal Cluster";
-        Art.Put(t, "Glow", Art.Circle, new Color(0.4f, 0.8f, 1f, 0.13f), new Vector2(0f, 0.4f * r), Vector2.one * 4f * r, 3);
+        Art.Put(t, "Glow", Art.Glow, new Color(0.4f, 0.8f, 1f, 0.3f), new Vector2(0f, 0.4f * r), Vector2.one * 4f * r, 3);
         Shadow(t, r);
         Art.Put(t, "Shard L", Art.Diamond, new Color(0.60f, 0.50f, 1.00f), new Vector2(-0.55f, 0.1f) * r, new Vector2(0.65f * r, 1.7f * r), 5, 20f);
         Art.Put(t, "Shard R", Art.Diamond, new Color(0.35f, 0.70f, 0.95f), new Vector2(0.55f, 0.05f) * r, new Vector2(0.6f * r, 1.5f * r), 5, -18f);
@@ -491,7 +491,7 @@ public class World : MonoBehaviour
     void Fungus(Transform t, float r)
     {
         t.name = "Giant Fungus";
-        Art.Put(t, "Glow", Art.Circle, new Color(0.6f, 1f, 0.3f, 0.1f), Vector2.zero, Vector2.one * 3.5f * r, 3);
+        Art.Put(t, "Glow", Art.Glow, new Color(0.6f, 1f, 0.3f, 0.2f), Vector2.zero, Vector2.one * 3.5f * r, 3);
         Shadow(t, r);
         Art.Put(t, "Stalk", Art.Square, new Color(0.78f, 0.74f, 0.62f), new Vector2(0f, -0.35f) * r, new Vector2(0.45f * r, 0.9f * r), 5);
         Art.Put(t, "Cap", Art.Circle, new Color(0.52f, 0.24f, 0.58f), new Vector2(0f, 0.2f) * r, new Vector2(2.2f * r, 1.6f * r), 6);

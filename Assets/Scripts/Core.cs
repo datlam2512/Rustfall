@@ -140,13 +140,15 @@ public static class Run
 // ---- Art: tự vẽ hình đơn giản bằng code (chưa cần file ảnh nào) ----
 public static class Art
 {
-    static Sprite square, circle, diamond, triangle, ring;
+    static Sprite square, circle, diamond, triangle, ring, glow, thinRing;
 
     public static Sprite Square { get { if (square == null) square = Shape(0); return square; } }
     public static Sprite Circle { get { if (circle == null) circle = Shape(1); return circle; } }
     public static Sprite Diamond { get { if (diamond == null) diamond = Shape(2); return diamond; } }
     public static Sprite Triangle { get { if (triangle == null) triangle = Shape(3); return triangle; } }
     public static Sprite Ring { get { if (ring == null) ring = Shape(4); return ring; } }
+    public static Sprite Glow { get { if (glow == null) glow = Shape(5); return glow; } }          // quầng sáng mờ dần ra mép
+    public static Sprite ThinRing { get { if (thinRing == null) thinRing = Shape(6); return thinRing; } }  // vòng tròn mảnh
 
     // Vật thể sinh ra lúc Edit: hiện trong Scene nhưng KHÔNG lưu vào file scene
     // (mỗi lần mở scene sẽ tự vẽ lại từ seed -> file scene luôn gọn nhẹ).
@@ -173,7 +175,9 @@ public static class Art
                 else if (kind == 1) a = Mathf.Clamp01(r - d);
                 else if (kind == 2) a = Mathf.Clamp01((r - (Mathf.Abs(dx) + Mathf.Abs(dy))) * 0.7f);
                 else if (kind == 3) a = Mathf.Clamp01((r - dy) * 0.5f - Mathf.Abs(dx));
-                else a = Mathf.Clamp01(r - d) * Mathf.Clamp01(d - r * 0.72f);
+                else if (kind == 4) a = Mathf.Clamp01(r - d) * Mathf.Clamp01(d - r * 0.72f);
+                else if (kind == 5) { float t = Mathf.Clamp01(1f - d / r); a = t * t; }
+                else a = Mathf.Clamp01(r - d) * Mathf.Clamp01(d - (r - 1.5f));
                 px[y * N + x] = new Color32(255, 255, 255, (byte)(a * 255f));
             }
         }
