@@ -88,6 +88,17 @@ public class RustfallSkin : ScriptableObject
     public AudioClip[] sfxHeal;
     public AudioClip[] sfxGameOver;
     public AudioClip[] sfxClick;
+    [Header("Nhạc nền")]
+    [Tooltip("Nhạc ở menu chính và màn thua")]
+    public AudioClip musicMenu;
+    [Tooltip("Nhạc trong trận chiến đấu")]
+    public AudioClip musicBattle;
+    [Range(0f, 1f)] public float musicVolume = 0.9f;
+    [Tooltip("Hệ số riêng cho nhạc menu (bài nhẹ nên cần to hơn)")]
+    [Range(0f, 1f)] public float menuMusicGain = 1f;
+    [Tooltip("Hệ số riêng cho nhạc chiến đấu")]
+    [Range(0f, 1f)] public float battleMusicGain = 0.75f;
+
     [Tooltip("Tiếng nền lặp lại (gió / máy móc hành tinh)")]
     public AudioClip ambience;
     [Range(0f, 1f)] public float ambienceVolume = 0.12f;
@@ -104,9 +115,19 @@ public class RustfallSkin : ScriptableObject
         public Sprite mouth;
         public Sprite detail;       // sừng / ăng-ten / tai trên đầu
         [Range(0.6f, 1.6f)] public float size = 1f;
+        [Tooltip("Cỡ mắt so với thân (nhỏ hơn = bớt hoạt hình)")]
+        [Range(0.5f, 1.3f)] public float eyeScale = 1f;
+        [Tooltip("Nhuộm thân + tay chân (dùng bộ phận màu trắng để màu lên chuẩn)")]
+        public Color tint = Color.white;
+        [Tooltip("Viền tối bao quanh cho hợp phong cách bản đồ")]
+        public bool outline = true;
     }
 
-    [Header("Quái vật (Kenney Monster Builder) - để trống thân = vẽ bằng code")]
+    [HideInInspector] public int monsterPresetVersion;   // để tự cập nhật preset quái khi đổi phong cách
+
+    [Header("Quái vật")]
+    [Tooltip("TẮT (mặc định): quái nhìn từ trên xuống vẽ bằng code, hợp phong cách bản đồ.\nBẬT: dùng quái lắp ráp Kenney Monster Builder (kiểu hoạt hình nhìn thẳng).")]
+    public bool useMonsterBuilder = false;
     public MonsterLook crawlerLook = new MonsterLook();
     public MonsterLook runnerLook = new MonsterLook();
     public MonsterLook bruteLook = new MonsterLook();

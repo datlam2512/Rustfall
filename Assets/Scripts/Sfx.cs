@@ -49,7 +49,7 @@ public class Sfx : MonoBehaviour
             amb.clip = skin.ambience;
             amb.loop = true;
             ambBase = skin.ambienceVolume;
-            amb.volume = ambBase * Settings.Music;
+            amb.volume = ambBase * Settings.Ambience;
             amb.Play();
         }
     }
@@ -61,7 +61,8 @@ public class Sfx : MonoBehaviour
         AudioListener.volume = Settings.Master;
         if (amb != null)
         {
-            amb.volume = ambBase * Settings.Music;
+            // ở menu tiếng máy móc nhỏ lại để nghe rõ nhạc
+            amb.volume = ambBase * Settings.Ambience * (Run.InMenu ? 0.35f : 1f);
             amb.pitch = (Run.Frozen || Run.Paused) ? 0.85f : 1f;   // lúc chọn thẻ / tạm dừng tiếng nền trầm xuống
         }
     }

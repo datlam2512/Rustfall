@@ -25,6 +25,9 @@ public class Enemy
     public Color baseColor;
     public Color fxColor;          // màu tia lửa / vòng nổ khi trúng, chết
     public bool monster;           // dùng ảnh quái lắp ráp (Kenney Monster Builder)
+    public bool topDown;           // quái nhìn từ trên xuống: xoay theo hướng đi, chân cử động
+    public readonly System.Collections.Generic.List<Transform> legs = new System.Collections.Generic.List<Transform>();
+    public readonly System.Collections.Generic.List<float> legBase = new System.Collections.Generic.List<float>();
     public Vector2 pos, knock;
     public float hp, maxHp, flash, radius, damage, xp, slowT;
     public bool alive, elite;
@@ -63,9 +66,9 @@ public class Director : MonoBehaviour
         usedCells.Clear();
         container = Boot.New("Enemies").transform;
 
-        Crawler = new EnemyType { id = "crawler", hp = 10, speed = 1.9f, damage = 5, radius = 0.42f, xp = 1, color = new Color(0.62f, 0.32f, 0.86f), look = 0 };
-        Runner = new EnemyType { id = "runner", hp = 7, speed = 3.3f, damage = 4, radius = 0.36f, xp = 1, color = new Color(0.95f, 0.36f, 0.30f), look = 1 };
-        Brute = new EnemyType { id = "brute", hp = 60, speed = 1.3f, damage = 12, radius = 0.75f, xp = 5, color = new Color(0.36f, 0.58f, 0.30f), look = 2 };
+        Crawler = new EnemyType { id = "crawler", hp = 10, speed = 1.9f, damage = 5, radius = 0.34f, xp = 1, color = new Color(0.62f, 0.32f, 0.86f), look = 0 };   // quái nhỏ: nhỏ hơn robot rõ rệt
+        Runner = new EnemyType { id = "runner", hp = 7, speed = 3.3f, damage = 4, radius = 0.30f, xp = 1, color = new Color(0.95f, 0.36f, 0.30f), look = 1 };
+        Brute = new EnemyType { id = "brute", hp = 60, speed = 1.3f, damage = 12, radius = 0.75f, xp = 5, color = new Color(0.27f, 0.42f, 0.24f), look = 2 };   // xanh rêu đậm (đầm lầy)
     }
 
     void OnDestroy()
@@ -195,51 +198,118 @@ public class Director : MonoBehaviour
         var v = e.visual;
         e.fxColor = c;
 
-        // Có bộ phận quái trong Skin -> lắp ráp quái từ ảnh
+        // Bật "Use Monster Builder" trong Skin -> dùng quái lắp ráp (kiểu hoạt hình nhìn thẳng)
         var skin = UiKit.Skin;
         var look = skin != null ? skin.LookFor(type.id) : null;
-        if (look != null && look.body != null)
+        if (skin != null && skin.useMonsterBuilder && look != null && look.body != null)
         {
             BuildMonster(e, look, type);
             return e;
         }
 
-        switch (type.look)
-        {
-            case 0: // bò sát tím: thân tròn, chân, 2 mắt
-                for (int i = -1; i <= 1; i++)
-                    Art.Put(v, "Leg", Art.Circle, dark, new Vector2(i * 0.26f, -0.3f), Vector2.one * 0.22f, 7);
-                e.body = Art.Put(v, "Body", Art.Circle, c, Vector2.zero, new Vector2(0.9f, 0.78f), 8);
-                Art.Put(v, "Belly", Art.Circle, dark, new Vector2(0f, -0.12f), new Vector2(0.55f, 0.35f), 8);
-                Eye(v, new Vector2(-0.16f, 0.12f), 0.22f);
-                Eye(v, new Vector2(0.16f, 0.12f), 0.22f);
-                break;
-            case 1: // chạy nhanh đỏ: thân thoi, sừng, 1 mắt vàng
-                Art.Put(v, "Horn L", Art.Triangle, dark, new Vector2(-0.18f, 0.36f), new Vector2(0.2f, 0.28f), 7, 20f);
-                Art.Put(v, "Horn R", Art.Triangle, dark, new Vector2(0.18f, 0.36f), new Vector2(0.2f, 0.28f), 7, -20f);
-                e.body = Art.Put(v, "Body", Art.Diamond, c, Vector2.zero, new Vector2(0.75f, 0.9f), 8);
-                Art.Put(v, "Eye", Art.Circle, new Color(1f, 0.9f, 0.3f), new Vector2(0f, 0.08f), Vector2.one * 0.24f, 9);
-                Art.Put(v, "Pupil", Art.Circle, Color.black, new Vector2(0.03f, 0.08f), new Vector2(0.08f, 0.16f), 10);
-                break;
-            default: // to xác xanh: gai quanh thân, mắt đỏ, miệng
-                for (int i = 0; i < 6; i++)
-                {
-                    float a = i * 60f + 30f;
-                    Vector2 d = new Vector2(Mathf.Cos(a * Mathf.Deg2Rad), Mathf.Sin(a * Mathf.Deg2Rad));
-                    Art.Put(v, "Spike", Art.Triangle, dark, d * 0.68f, Vector2.one * 0.36f, 7, a - 90f);
-                }
-                e.body = Art.Put(v, "Body", Art.Circle, c, Vector2.zero, Vector2.one * 1.45f, 8);
-                Art.Put(v, "Plate", Art.Circle, dark, new Vector2(0f, 0.2f), new Vector2(0.9f, 0.5f), 8);
-                Art.Put(v, "Eye L", Art.Circle, new Color(1f, 0.25f, 0.2f), new Vector2(-0.22f, 0.22f), Vector2.one * 0.17f, 9);
-                Art.Put(v, "Eye R", Art.Circle, new Color(1f, 0.25f, 0.2f), new Vector2(0.22f, 0.22f), Vector2.one * 0.17f, 9);
-                Art.Put(v, "Mouth", Art.Square, new Color(0.1f, 0.05f, 0.05f), new Vector2(0f, -0.22f), new Vector2(0.5f, 0.1f), 9);
-                break;
-        }
-        e.baseColor = c;
+        // Mặc định: sinh vật ngoài hành tinh NHÌN TỪ TRÊN XUỐNG, cùng phong cách với bản đồ
+        BuildAlien(e, type, c);
         return e;
     }
 
-    // Lắp quái: thân ở giữa, chân dưới, tay hai bên, mắt + miệng trên thân, sừng trên đầu
+    // =====================================================================
+    //  Quái nhìn từ trên xuống (phong cách phẳng, viền tối, điểm sáng - giống ảnh Kenney trên bản đồ).
+    //  Đầu quay theo trục +X; Move() xoay cả con theo hướng di chuyển và cho chân cử động.
+    // =====================================================================
+    static void BuildAlien(Enemy e, EnemyType type, Color c)
+    {
+        var v = e.visual;
+        e.topDown = true;
+        e.legs.Clear();
+        Color outline = c * 0.42f; outline.a = 1f;
+        Color dark = c * 0.62f; dark.a = 1f;
+        Color light = Color.Lerp(c, Color.white, 0.38f);
+        Color shine = new Color(1f, 1f, 1f, 0.28f);
+        Color eyeCol = new Color(1f, 0.28f, 0.2f);
+        float s = type.radius / 0.34f;                 // tỉ lệ theo bán kính (bò sát = 1)
+
+        System.Func<string, Sprite, Color, Vector2, Vector2, int, float, SpriteRenderer> P =
+            (n, sp, col, pos, sc, order, rot) => Art.Put(v, n, sp, col, pos * s, sc * s, order, rot);
+
+        System.Action<Vector2, Vector2, float> Leg = (pos, size, rot) =>
+        {
+            var l = P("Leg", Art.Square, outline, pos, size, 6, rot);
+            e.legs.Add(l.transform);
+            e.legBase.Add(rot);
+        };
+
+        switch (type.look)
+        {
+            case 0: // BÒ SÁT: bọ giáp tím, mai tách đôi, 6 chân, càng hàm
+                for (int i = 0; i < 3; i++)
+                {
+                    float x = -0.14f + i * 0.14f;
+                    float splay = (i - 1) * 25f;          // chân trước xoè về trước, chân sau xoè về sau
+                    Leg(new Vector2(x, 0.21f), new Vector2(0.05f, 0.3f), -splay);
+                    Leg(new Vector2(x, -0.21f), new Vector2(0.05f, 0.3f), splay);
+                }
+                P("Outline", Art.Circle, outline, Vector2.zero, new Vector2(0.64f, 0.5f), 7, 0f);
+                e.body = P("Shell", Art.Circle, c, new Vector2(-0.02f, 0f), new Vector2(0.56f, 0.43f), 8, 0f);
+                P("Split", Art.Square, outline, new Vector2(-0.06f, 0f), new Vector2(0.42f, 0.025f), 9, 0f);
+                P("Shine L", Art.Circle, shine, new Vector2(-0.1f, 0.09f), new Vector2(0.22f, 0.08f), 9, 0f);
+                P("Head", Art.Circle, dark, new Vector2(0.27f, 0f), new Vector2(0.2f, 0.22f), 9, 0f);
+                P("Jaw L", Art.Triangle, light, new Vector2(0.38f, 0.06f), new Vector2(0.07f, 0.12f), 9, -110f);
+                P("Jaw R", Art.Triangle, light, new Vector2(0.38f, -0.06f), new Vector2(0.07f, 0.12f), 9, -70f);
+                P("Eye Glow", Art.Glow, new Color(1f, 0.3f, 0.2f, 0.55f), new Vector2(0.31f, 0f), new Vector2(0.22f, 0.22f), 10, 0f);
+                P("Eye L", Art.Circle, eyeCol, new Vector2(0.31f, 0.05f), Vector2.one * 0.05f, 10, 0f);
+                P("Eye R", Art.Circle, eyeCol, new Vector2(0.31f, -0.05f), Vector2.one * 0.05f, 10, 0f);
+                break;
+
+            case 1: // CHẠY NHANH: sinh vật hình mũi tên, 4 chân dài, gai đầu, đuôi nhọn, 1 mắt
+                Leg(new Vector2(0.08f, 0.16f), new Vector2(0.04f, 0.42f), 35f);
+                Leg(new Vector2(0.08f, -0.16f), new Vector2(0.04f, 0.42f), -35f);
+                Leg(new Vector2(-0.1f, 0.16f), new Vector2(0.04f, 0.4f), -30f);
+                Leg(new Vector2(-0.1f, -0.16f), new Vector2(0.04f, 0.4f), 30f);
+                P("Tail", Art.Triangle, dark, new Vector2(-0.34f, 0f), new Vector2(0.12f, 0.24f), 7, 90f);
+                P("Outline", Art.Diamond, outline, Vector2.zero, new Vector2(0.7f, 0.36f), 7, 0f);
+                e.body = P("Body", Art.Diamond, c, Vector2.zero, new Vector2(0.62f, 0.29f), 8, 0f);
+                P("Ridge", Art.Diamond, dark, new Vector2(-0.04f, 0f), new Vector2(0.4f, 0.08f), 9, 0f);
+                P("Shine", Art.Diamond, shine, new Vector2(0.02f, 0.05f), new Vector2(0.3f, 0.06f), 9, 0f);
+                P("Spike", Art.Triangle, light, new Vector2(0.36f, 0f), new Vector2(0.13f, 0.2f), 9, -90f);
+                P("Eye Glow", Art.Glow, new Color(1f, 0.75f, 0.2f, 0.6f), new Vector2(0.18f, 0f), new Vector2(0.24f, 0.24f), 10, 0f);
+                P("Eye", Art.Circle, new Color(1f, 0.8f, 0.25f), new Vector2(0.18f, 0f), Vector2.one * 0.08f, 10, 0f);
+                P("Pupil", Art.Square, Color.black, new Vector2(0.18f, 0f), new Vector2(0.016f, 0.06f), 10, 0f);
+                break;
+
+            default: // TO XÁC: giáp xác lớn, mai nhiều lớp, sừng ngà, gai lưng, đốm phát quang
+                Leg(new Vector2(0.32f, 0.62f), new Vector2(0.14f, 0.36f), 20f);
+                Leg(new Vector2(0.32f, -0.62f), new Vector2(0.14f, 0.36f), -20f);
+                Leg(new Vector2(-0.3f, 0.62f), new Vector2(0.14f, 0.36f), -20f);
+                Leg(new Vector2(-0.3f, -0.62f), new Vector2(0.14f, 0.36f), 20f);
+                for (int i = 0; i < 5; i++)
+                {
+                    float a = 140f + i * 20f;
+                    Vector2 d = new Vector2(Mathf.Cos(a * Mathf.Deg2Rad), Mathf.Sin(a * Mathf.Deg2Rad));
+                    P("Back Spike", Art.Triangle, outline, d * 0.72f, new Vector2(0.18f, 0.24f), 7, a - 90f);
+                }
+                P("Outline", Art.Circle, outline, Vector2.zero, new Vector2(1.5f, 1.4f), 7, 0f);
+                e.body = P("Shell", Art.Circle, c, Vector2.zero, new Vector2(1.38f, 1.28f), 8, 0f);
+                P("Plate 1", Art.Circle, dark, new Vector2(-0.12f, 0f), new Vector2(0.95f, 0.9f), 9, 0f);
+                P("Plate 2", Art.Circle, c, new Vector2(-0.16f, 0f), new Vector2(0.72f, 0.66f), 9, 0f);
+                P("Seam", Art.Square, outline, new Vector2(-0.14f, 0f), new Vector2(0.9f, 0.04f), 9, 0f);
+                P("Shine", Art.Circle, shine, new Vector2(-0.2f, 0.3f), new Vector2(0.55f, 0.18f), 9, 0f);
+                for (int i = 0; i < 3; i++)
+                    P("Glow Spot", Art.Glow, new Color(0.7f, 1f, 0.45f, 0.7f), new Vector2(-0.42f + i * 0.14f, (i - 1) * 0.28f), Vector2.one * 0.18f, 10, 0f);
+                P("Head", Art.Circle, dark, new Vector2(0.56f, 0f), new Vector2(0.42f, 0.5f), 9, 0f);
+                P("Horn L", Art.Triangle, new Color(0.88f, 0.82f, 0.68f), new Vector2(0.74f, 0.2f), new Vector2(0.16f, 0.36f), 10, -110f);
+                P("Horn R", Art.Triangle, new Color(0.88f, 0.82f, 0.68f), new Vector2(0.74f, -0.2f), new Vector2(0.16f, 0.36f), 10, -70f);
+                P("Eye Glow", Art.Glow, new Color(1f, 0.3f, 0.2f, 0.55f), new Vector2(0.62f, 0f), new Vector2(0.42f, 0.42f), 10, 0f);
+                P("Eye L", Art.Circle, eyeCol, new Vector2(0.62f, 0.1f), Vector2.one * 0.09f, 11, 0f);
+                P("Eye R", Art.Circle, eyeCol, new Vector2(0.62f, -0.1f), Vector2.one * 0.09f, 11, 0f);
+                break;
+        }
+        e.baseColor = c;
+        e.fxColor = c;
+    }
+
+    // Lắp quái: thân ở giữa, chân dưới, tay hai bên, mắt + miệng trên thân, sừng trên đầu.
+    // Bộ phận trắng được nhuộm theo bảng màu của game (tay chân tối hơn thân),
+    // có viền tối bao quanh + quầng sáng dưới chân để hoà vào bản đồ.
     static void BuildMonster(Enemy e, RustfallSkin.MonsterLook look, EnemyType type)
     {
         var v = e.visual;
@@ -247,9 +317,21 @@ public class Director : MonoBehaviour
         Vector2 bs = look.body.bounds.size;
         float k = target / Mathf.Max(bs.x, bs.y);                      // hệ số chung cho mọi bộ phận
         float w = bs.x * k, h = bs.y * k;
-        System.Func<Sprite, Vector2, int, bool, SpriteRenderer> part = (s, pos, order, flip) =>
+        Color tint = look.tint;
+        Color limb = tint * 0.6f; limb.a = 1f;
+        Color outline = new Color(0.05f, 0.03f, 0.07f, 0.9f);
+
+        // quầng sáng màu dưới chân
+        Art.Put(v, "Aura", Art.Glow, new Color(tint.r, tint.g, tint.b, 0.32f), new Vector2(0f, -h * 0.25f), new Vector2(w * 2.2f, h * 1.3f), 4);
+
+        System.Func<Sprite, Vector2, int, bool, Color, SpriteRenderer> part = (s, pos, order, flip, col) =>
         {
-            var sr = Art.Put(v, s.name, s, Color.white, pos, Vector2.one * k, order);
+            if (look.outline)
+            {
+                var o = Art.Put(v, s.name + " Outline", s, outline, pos, Vector2.one * k * 1.14f, 5);
+                o.flipX = flip;
+            }
+            var sr = Art.Put(v, s.name, s, col, pos, Vector2.one * k, order);
             sr.flipX = flip;
             return sr;
         };
@@ -257,37 +339,40 @@ public class Director : MonoBehaviour
         if (look.leg != null)
         {
             float lh = look.leg.bounds.size.y * k;
-            part(look.leg, new Vector2(-w * 0.22f, -h * 0.38f - lh * 0.3f), 6, true);
-            part(look.leg, new Vector2(w * 0.22f, -h * 0.38f - lh * 0.3f), 6, false);
+            part(look.leg, new Vector2(-w * 0.22f, -h * 0.38f - lh * 0.3f), 6, true, limb);
+            part(look.leg, new Vector2(w * 0.22f, -h * 0.38f - lh * 0.3f), 6, false, limb);
         }
         if (look.arm != null)
         {
             float ah = look.arm.bounds.size.y * k;
-            part(look.arm, new Vector2(-w * 0.48f, -h * 0.05f - ah * 0.15f), 7, true);
-            part(look.arm, new Vector2(w * 0.48f, -h * 0.05f - ah * 0.15f), 7, false);
+            part(look.arm, new Vector2(-w * 0.48f, -h * 0.05f - ah * 0.15f), 7, true, limb);
+            part(look.arm, new Vector2(w * 0.48f, -h * 0.05f - ah * 0.15f), 7, false, limb);
         }
         if (look.detail != null)
         {
-            part(look.detail, new Vector2(-w * 0.26f, h * 0.48f), 7, true);
-            part(look.detail, new Vector2(w * 0.26f, h * 0.48f), 7, false);
+            part(look.detail, new Vector2(-w * 0.26f, h * 0.48f), 7, true, limb);
+            part(look.detail, new Vector2(w * 0.26f, h * 0.48f), 7, false, limb);
         }
-        e.body = part(look.body, Vector2.zero, 8, false);
+        e.body = part(look.body, Vector2.zero, 8, false, tint);
         if (look.eye != null)
         {
             int n = Mathf.Clamp(look.eyes, 1, 3);
-            float eyeK = k * (n == 1 ? 1.25f : 1f);
+            float eyeK = k * (n == 1 ? 1.25f : 1f) * look.eyeScale;
             for (int i = 0; i < n; i++)
             {
                 float x = n == 1 ? 0f : (i - (n - 1) * 0.5f) * w * 0.32f;
-                var eye = Art.Put(v, "Eye", look.eye, Color.white, new Vector2(x, h * 0.12f), Vector2.one * eyeK, 9);
+                Vector2 at = new Vector2(x, h * 0.12f);
+                // mắt phát sáng nhẹ cho cảm giác thù địch
+                Art.Put(v, "Eye Glow", Art.Glow, new Color(1f, 0.35f, 0.25f, 0.5f), at, Vector2.one * eyeK * 1.5f, 9);
+                var eye = Art.Put(v, "Eye", look.eye, Color.white, at, Vector2.one * eyeK, 10);
                 eye.flipX = i == 0 && n > 1;
             }
         }
-        if (look.mouth != null) part(look.mouth, new Vector2(0f, -h * 0.17f), 9, false);
-        e.baseColor = Color.white;
+        if (look.mouth != null) Art.Put(v, look.mouth.name, look.mouth, Color.white, new Vector2(0f, -h * 0.17f), Vector2.one * k, 10);
+        e.baseColor = tint;
+        e.fxColor = tint;
         e.monster = true;
     }
-
     static void Eye(Transform v, Vector2 at, float size)
     {
         Art.Put(v, "Eye", Art.Circle, Color.white, at, Vector2.one * size, 9);
@@ -331,10 +416,25 @@ public class Director : MonoBehaviour
             e.pos = World.Resolve(e.pos, e.radius);
             e.t.position = e.pos;
 
-            // nhìn về phía robot + nhún nhảy
-            float sx = dir.x < 0f ? -1f : 1f;
-            float bob = 1f + Mathf.Sin((Time.time + i * 0.37f) * 10f) * 0.05f;
-            e.visual.localScale = new Vector3(sx * bob, 2f - bob, 1f);
+            if (e.topDown)
+            {
+                // quay đầu theo hướng đi + chân bước luân phiên
+                float want = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
+                float curA = e.visual.localEulerAngles.z;
+                e.visual.localRotation = Quaternion.Euler(0f, 0f, Mathf.MoveTowardsAngle(curA, want, 360f * dt));
+                float phase = (Time.time + i * 0.37f) * (8f + e.type.speed * 3f);
+                for (int l = 0; l < e.legs.Count; l++)
+                    e.legs[l].localRotation = Quaternion.Euler(0f, 0f, e.legBase[l] + Mathf.Sin(phase + l * Mathf.PI) * 14f);
+                float breathe = 1f + Mathf.Sin(phase * 0.5f) * 0.03f;
+                e.visual.localScale = new Vector3(breathe, breathe, 1f);
+            }
+            else
+            {
+                // nhìn về phía robot + nhún nhảy
+                float sx = dir.x < 0f ? -1f : 1f;
+                float bob = 1f + Mathf.Sin((Time.time + i * 0.37f) * 10f) * 0.05f;
+                e.visual.localScale = new Vector3(sx * bob, 2f - bob, 1f);
+            }
 
             if (e.flash > 0f) { e.flash -= dt; e.body.color = e.monster ? new Color(1f, 0.45f, 0.45f) : Color.white; }
             else e.body.color = e.baseColor;

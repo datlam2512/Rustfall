@@ -7,7 +7,7 @@ using UnityEngine;
 public static class Settings
 {
     static bool loaded;
-    static float master = 0.8f, sfx = 1f, music = 0.6f;
+    static float master = 0.8f, sfx = 1f, music = 0.7f, ambience = 0.6f;
     static bool damageNumbers = true, shake = true;
 
     public static event System.Action Changed;
@@ -18,7 +18,8 @@ public static class Settings
         loaded = true;
         master = PlayerPrefs.GetFloat("rf.master", 0.8f);
         sfx = PlayerPrefs.GetFloat("rf.sfx", 1f);
-        music = PlayerPrefs.GetFloat("rf.music", 0.6f);
+        music = PlayerPrefs.GetFloat("rf.music2", 0.7f);
+        ambience = PlayerPrefs.GetFloat("rf.ambience", PlayerPrefs.GetFloat("rf.music", 0.6f));   // giá trị cũ của "Nhạc nền" chuyển sang tiếng môi trường
         damageNumbers = PlayerPrefs.GetInt("rf.dmgnum", 1) == 1;
         shake = PlayerPrefs.GetInt("rf.shake", 1) == 1;
     }
@@ -26,6 +27,7 @@ public static class Settings
     public static float Master { get { Load(); return master; } set { Load(); master = Mathf.Clamp01(value); Notify(); } }
     public static float Sfx { get { Load(); return sfx; } set { Load(); sfx = Mathf.Clamp01(value); Notify(); } }
     public static float Music { get { Load(); return music; } set { Load(); music = Mathf.Clamp01(value); Notify(); } }
+    public static float Ambience { get { Load(); return ambience; } set { Load(); ambience = Mathf.Clamp01(value); Notify(); } }
     public static bool DamageNumbers { get { Load(); return damageNumbers; } set { Load(); damageNumbers = value; Notify(); } }
     public static bool Shake { get { Load(); return shake; } set { Load(); shake = value; Notify(); } }
 
@@ -37,7 +39,8 @@ public static class Settings
         Load();
         PlayerPrefs.SetFloat("rf.master", master);
         PlayerPrefs.SetFloat("rf.sfx", sfx);
-        PlayerPrefs.SetFloat("rf.music", music);
+        PlayerPrefs.SetFloat("rf.music2", music);
+        PlayerPrefs.SetFloat("rf.ambience", ambience);
         PlayerPrefs.SetInt("rf.dmgnum", damageNumbers ? 1 : 0);
         PlayerPrefs.SetInt("rf.shake", shake ? 1 : 0);
         PlayerPrefs.Save();

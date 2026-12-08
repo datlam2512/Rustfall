@@ -40,11 +40,11 @@ public class Menus : MonoBehaviour
     GameObject settings;
     bool settingsFromMenu;
     Text setTitle, setSub, secAudio, secDisplay, secLang;
-    Text lblMaster, lblSfx, lblMusic, lblDmg, lblShake, valMaster, valSfx, valMusic, stDmg, stShake;
+    Text lblMaster, lblSfx, lblMusic, lblAmb, lblDmg, lblShake, valMaster, valSfx, valMusic, valAmb, stDmg, stShake;
     Text btnVi, btnEn, btnResume, btnRestart, btnMenu, btnBack;
     Image segVi, segEn;
     GameObject pauseRow, backRow;
-    Slider sMaster, sSfx, sMusic;
+    Slider sMaster, sSfx, sMusic, sAmb;
     UiSwitch swDmg, swShake;
 
     // ---------------- Màn thua ----------------
@@ -376,19 +376,20 @@ public class Menus : MonoBehaviour
         const float L = -360f, W = 720f;
         Color lc = UiKit.Cream;
 
-        secAudio = UiKit.Section(box, new Vector2(L, 225), W);
-        lblMaster = Row(box, 178, lc); sMaster = UiKit.DarkSlider(box, new Vector2(120, 178), 330, Settings.Master, v => { Settings.Master = v; RefreshValues(); }); valMaster = Val(box, 178);
-        lblSfx = Row(box, 128, lc); sSfx = UiKit.DarkSlider(box, new Vector2(120, 128), 330, Settings.Sfx, v => { Settings.Sfx = v; RefreshValues(); }); valSfx = Val(box, 128);
-        lblMusic = Row(box, 78, lc); sMusic = UiKit.DarkSlider(box, new Vector2(120, 78), 330, Settings.Music, v => { Settings.Music = v; RefreshValues(); }); valMusic = Val(box, 78);
+        secAudio = UiKit.Section(box, new Vector2(L, 232), W);
+        lblMaster = Row(box, 192, lc); sMaster = UiKit.DarkSlider(box, new Vector2(120, 192), 330, Settings.Master, v => { Settings.Master = v; RefreshValues(); }); valMaster = Val(box, 192);
+        lblSfx = Row(box, 150, lc); sSfx = UiKit.DarkSlider(box, new Vector2(120, 150), 330, Settings.Sfx, v => { Settings.Sfx = v; RefreshValues(); }); valSfx = Val(box, 150);
+        lblMusic = Row(box, 108, lc); sMusic = UiKit.DarkSlider(box, new Vector2(120, 108), 330, Settings.Music, v => { Settings.Music = v; RefreshValues(); }); valMusic = Val(box, 108);
+        lblAmb = Row(box, 66, lc); sAmb = UiKit.DarkSlider(box, new Vector2(120, 66), 330, Settings.Ambience, v => { Settings.Ambience = v; RefreshValues(); }); valAmb = Val(box, 66);
 
-        secDisplay = UiKit.Section(box, new Vector2(L, 18), W);
+        secDisplay = UiKit.Section(box, new Vector2(L, 14), W);
         lblDmg = Row(box, -30, lc); swDmg = UiKit.Switch(box, new Vector2(0, -30), Settings.DamageNumbers, v => { Settings.DamageNumbers = v; RefreshValues(); }); stDmg = State(box, -30);
-        lblShake = Row(box, -80, lc); swShake = UiKit.Switch(box, new Vector2(0, -80), Settings.Shake, v => { Settings.Shake = v; RefreshValues(); }); stShake = State(box, -80);
+        lblShake = Row(box, -76, lc); swShake = UiKit.Switch(box, new Vector2(0, -76), Settings.Shake, v => { Settings.Shake = v; RefreshValues(); }); stShake = State(box, -76);
 
-        secLang = UiKit.Section(box, new Vector2(L, -140), W);
+        secLang = UiKit.Section(box, new Vector2(L, -134), W);
         // chọn ngôn ngữ dạng 2 nửa liền nhau
         var segRoot = UiKit.NewRect(box, "Language");
-        UiKit.Center(segRoot, new Vector2(120, -190), new Vector2(420, 54));
+        UiKit.Center(segRoot, new Vector2(120, -184), new Vector2(420, 52));
         var segBg = UiKit.Img(segRoot, "Back", UiArt.Panel, new Color(0.03f, 0.05f, 0.07f));
         segBg.type = Image.Type.Sliced;
         UiKit.Stretch(segBg.rectTransform, 0);
@@ -398,7 +399,7 @@ public class Menus : MonoBehaviour
         segEdge.raycastTarget = false;
         segVi = Seg(segRoot, -1, () => Loc.Set(Lang.VI), out btnVi);
         segEn = Seg(segRoot, 1, () => Loc.Set(Lang.EN), out btnEn);
-        var langLbl = Row(box, -190, lc);
+        var langLbl = Row(box, -184, lc);
         langLbl.text = "";
         lblLangRow = langLbl;
 
@@ -462,6 +463,7 @@ public class Menus : MonoBehaviour
         sMaster.SetValueWithoutNotify(Settings.Master);
         sSfx.SetValueWithoutNotify(Settings.Sfx);
         sMusic.SetValueWithoutNotify(Settings.Music);
+        sAmb.SetValueWithoutNotify(Settings.Ambience);
         swDmg.Set(Settings.DamageNumbers, true);
         swShake.Set(Settings.Shake, true);
         settings.SetActive(true);
@@ -499,6 +501,7 @@ public class Menus : MonoBehaviour
         valMaster.text = Mathf.RoundToInt(Settings.Master * 100f) + "%";
         valSfx.text = Mathf.RoundToInt(Settings.Sfx * 100f) + "%";
         valMusic.text = Mathf.RoundToInt(Settings.Music * 100f) + "%";
+        valAmb.text = Mathf.RoundToInt(Settings.Ambience * 100f) + "%";
         stDmg.text = Settings.DamageNumbers ? Loc.T("BẬT", "ON") : Loc.T("TẮT", "OFF");
         stShake.text = Settings.Shake ? Loc.T("BẬT", "ON") : Loc.T("TẮT", "OFF");
         stDmg.color = Settings.DamageNumbers ? UiKit.Gold : UiKit.TextDim;
@@ -888,7 +891,8 @@ public class Menus : MonoBehaviour
         secLang.text = Loc.T("NGÔN NGỮ", "LANGUAGE");
         lblMaster.text = Loc.T("Âm lượng tổng", "Master volume");
         lblSfx.text = Loc.T("Hiệu ứng", "Sound effects");
-        lblMusic.text = Loc.T("Nhạc nền", "Ambience");
+        lblMusic.text = Loc.T("Nhạc nền", "Music");
+        lblAmb.text = Loc.T("Âm thanh môi trường", "Ambience");
         lblDmg.text = Loc.T("Số sát thương", "Damage numbers");
         lblShake.text = Loc.T("Rung màn hình", "Screen shake");
         lblLangRow.text = Loc.T("Ngôn ngữ", "Language");

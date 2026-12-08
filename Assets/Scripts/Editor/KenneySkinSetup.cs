@@ -48,7 +48,8 @@ public static class KenneySkinSetup
                 AssetDatabase.SaveAssets();
             }
             // gói quái / âm thanh va chạm mới tải -> gắn 1 lần
-            bool needMonsters = existing.crawlerLook == null || existing.crawlerLook.body == null;
+            bool needMonsters = existing.crawlerLook == null || existing.crawlerLook.body == null
+                                || existing.monsterPresetVersion < MonsterPresetVersion;
             bool needImpact = existing.sfxHit == null || existing.sfxHit.Length == 0;
             if ((needMonsters && AssetDatabase.IsValidFolder("Assets/Art/Kenney/Monsters")) ||
                 (needImpact && AssetDatabase.IsValidFolder("Assets/Audio/Kenney/Impact")))
@@ -211,6 +212,8 @@ public static class KenneySkinSetup
         skin.sfxGameOver = A("explosionCrunch_004");
         skin.sfxClick = A("doorClose_001");
         skin.ambience = AssetDatabase.LoadAssetAtPath<AudioClip>(Au + "spaceEngineLow_002.ogg");
+        // ApplyUiAudio đặt tiếng sci-fi mặc định; nếu đã có gói va chạm thì giữ tiếng va chạm
+        if (AssetDatabase.IsValidFolder("Assets/Audio/Kenney/Impact")) ApplyImpactOnly(skin);
         skin.ambienceVolume = 0.1f;
 
         EditorUtility.SetDirty(skin);
@@ -235,24 +238,20 @@ public static class KenneySkinSetup
         Undo.RecordObject(skin, "Apply Kenney Monsters + Impact");
         if (AssetDatabase.IsValidFolder("Assets/Art/Kenney/Monsters"))
         {
-            // Bò sát: xanh lá, tròn, 2 mắt dễ thương, ăng-ten nhỏ
-            skin.crawlerLook = Look("body_greenA", null, "leg_greenD", "eye_cute_light", 2, "mouthB", "detail_green_antenna_small", 1f);
-            // Chạy nhanh: đỏ, thon, 1 mắt giận dữ, nanh, sừng nhỏ, chân dài
-            skin.runnerLook = Look("body_redC", null, "leg_redB", "eye_angry_red", 1, "mouth_closed_fangs", "detail_red_horn_small", 1.05f);
-            // To xác: đen, tròn lớn, có tay, mắt điên, miệng răng to, sừng lớn
-            skin.bruteLook = Look("body_darkB", "arm_darkC", "leg_darkE", "eye_psycho_light", 2, "mouthH", "detail_dark_horn_large", 1f);
+            // Bộ phận TRẮNG + nhuộm theo bảng màu của game (khớp màu quái cũ),
+            // mắt đỏ / giận dữ, miệng có nanh -> trông như quái của hành tinh gỉ sét.
+            // Bò sát: tím, tròn, 2 mắt đỏ, nanh, ăng-ten
+            skin.crawlerLook = Look("body_whiteD", null, "leg_whiteD", "eye_red", 2, "mouth_closed_fangs", "detail_white_antenna_small", 1f, new Color(0.46f, 0.24f, 0.66f));
+            skin.crawlerLook.eyeScale = 0.8f;
+            // Chạy nhanh: đỏ gỉ, thon, 1 mắt giận dữ, răng nhọn, sừng nhỏ, chân dài
+            skin.runnerLook = Look("body_whiteC", null, "leg_whiteB", "eye_angry_red", 1, "mouth_closed_teeth", "detail_white_horn_small", 1.05f, new Color(0.78f, 0.28f, 0.18f));
+            skin.runnerLook.eyeScale = 0.8f;
+            // To xác: xanh rêu đậm, tròn lớn, có tay, mắt điên, miệng răng to, sừng lớn
+            skin.bruteLook = Look("body_whiteF", "arm_whiteC", "leg_whiteE", "eye_psycho_dark", 2, "mouthH", "detail_white_horn_large", 1f, new Color(0.3f, 0.44f, 0.26f));
+            skin.bruteLook.eyeScale = 0.9f;
+            skin.monsterPresetVersion = MonsterPresetVersion;
         }
-        if (AssetDatabase.IsValidFolder("Assets/Audio/Kenney/Impact"))
-        {
-            skin.sfxHit = I("impactPunch_medium_000", "impactPunch_medium_001", "impactPunch_medium_002", "impactPunch_medium_003", "impactPunch_medium_004",
-                            "impactSoft_medium_000", "impactSoft_medium_001", "impactSoft_medium_002");
-            skin.sfxEnemyDie = I("impactSoft_heavy_000", "impactSoft_heavy_001", "impactSoft_heavy_002", "impactSoft_heavy_003", "impactSoft_heavy_004");
-            skin.sfxEliteDie = I("impactBell_heavy_000", "impactBell_heavy_001");
-            skin.sfxSaw = I("impactMetal_medium_000", "impactMetal_medium_001", "impactMetal_medium_002", "impactMetal_medium_003", "impactMetal_medium_004");
-            skin.sfxHurt = I("impactPunch_heavy_000", "impactPunch_heavy_001", "impactPunch_heavy_002");
-            skin.sfxBlock = I("impactGlass_light_000", "impactGlass_light_001", "impactGlass_light_002", "impactGlass_light_003", "impactGlass_light_004");
-            skin.sfxCrate = I("impactWood_medium_000", "impactWood_medium_001", "impactWood_medium_002");
-        }
+        if (AssetDatabase.IsValidFolder("Assets/Audio/Kenney/Impact")) ApplyImpactOnly(skin);
         EditorUtility.SetDirty(skin);
         AssetDatabase.SaveAssets();
         var world = Object.FindAnyObjectByType<World>();
@@ -260,10 +259,27 @@ public static class KenneySkinSetup
         Debug.Log("[Rustfall] Đã gắn quái Monster Builder + âm thanh va chạm vào " + RustfallSceneSetup.SkinPath);
     }
 
-    static RustfallSkin.MonsterLook Look(string body, string arm, string leg, string eye, int eyes, string mouth, string detail, float size)
+    // Tiếng va chạm (Impact Sounds) - gọi được từ cả preset UI/âm thanh để không bị ghi đè
+    static void ApplyImpactOnly(RustfallSkin skin)
+    {
+        skin.sfxHit = I("impactPunch_medium_000", "impactPunch_medium_001", "impactPunch_medium_002", "impactPunch_medium_003", "impactPunch_medium_004",
+                        "impactSoft_medium_000", "impactSoft_medium_001", "impactSoft_medium_002");
+        skin.sfxEnemyDie = I("impactSoft_heavy_000", "impactSoft_heavy_001", "impactSoft_heavy_002", "impactSoft_heavy_003", "impactSoft_heavy_004");
+        skin.sfxEliteDie = I("impactBell_heavy_000", "impactBell_heavy_001");
+        skin.sfxSaw = I("impactMetal_medium_000", "impactMetal_medium_001", "impactMetal_medium_002", "impactMetal_medium_003", "impactMetal_medium_004");
+        skin.sfxHurt = I("impactPunch_heavy_000", "impactPunch_heavy_001", "impactPunch_heavy_002");
+        skin.sfxBlock = I("impactGlass_light_000", "impactGlass_light_001", "impactGlass_light_002", "impactGlass_light_003", "impactGlass_light_004");
+        skin.sfxCrate = I("impactWood_medium_000", "impactWood_medium_001", "impactWood_medium_002");
+    }
+
+    const int MonsterPresetVersion = 4;
+
+    static RustfallSkin.MonsterLook Look(string body, string arm, string leg, string eye, int eyes, string mouth, string detail, float size, Color tint)
     {
         return new RustfallSkin.MonsterLook
         {
+            tint = tint,
+            outline = true,
             body = S1(Mon + body),
             arm = arm != null ? S1(Mon + arm) : null,
             leg = S1(Mon + leg),

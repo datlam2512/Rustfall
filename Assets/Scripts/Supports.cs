@@ -12,7 +12,8 @@ using UnityEngine.InputSystem;
 //     Chạm vào để nhận ngẫu nhiên: Sửa chữa, Khiên, Quá tải, Bom EMP,
 //     Nam châm, Gói năng lượng. HUD có mũi tên chỉ đường tới thùng gần nhất.
 //   - (Chỉ trong Editor) phím thử nghiệm: F1 lên cấp, F2 thả thùng, F3 tự huỷ,
-//     F4 tiến hoá nhanh (đưa vũ khí lên cấp 5 + nhận nâng cấp phụ cần thiết).
+//     F4 tiến hoá nhanh (đưa vũ khí lên cấp 5 + nhận nâng cấp phụ cần thiết),
+//     F5 sinh mỗi loại quái 1 con quanh robot.
 // =====================================================================
 public class Supports : MonoBehaviour
 {
@@ -322,6 +323,14 @@ public class Supports : MonoBehaviour
         if (k.f2Key.wasPressedThisFrame && pl != null) DropCrate(World.SpawnPointAround(pl.transform.position, 2.5f, 4f));
         if (k.f3Key.wasPressedThisFrame && pl != null) pl.Drain(99999f);
         if (k.f4Key.wasPressedThisFrame) QuickEvolve();
+        if (k.f5Key.wasPressedThisFrame && pl != null && Director.I != null)
+        {
+            // sinh mỗi loại quái 1 con quanh robot để xem hình
+            Vector2 p = pl.transform.position;
+            Director.I.Create(Director.Crawler, p + new Vector2(3.5f, 1.5f), false);
+            Director.I.Create(Director.Runner, p + new Vector2(-3.5f, 1.5f), false);
+            Director.I.Create(Director.Brute, p + new Vector2(0f, -4f), false);
+        }
 #endif
     }
 
