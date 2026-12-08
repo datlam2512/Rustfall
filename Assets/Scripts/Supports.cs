@@ -6,8 +6,8 @@ using UnityEngine.InputSystem;
 
 // =====================================================================
 //  SUPPORTS.CS - vật phẩm hỗ trợ robot trên bản đồ:
-//   - TRẠM SỬA CHỮA (cạnh 4 trạm phát sóng): đứng vào để hồi máu.
-//     Mỗi trạm có "pin" riêng, dùng cạn thì phải chờ nạp lại.
+//   - TRẠM SỬA CHỮA (cạnh 4 trạm phát sóng): đứng vào -> hồi 35% máu trong 2.5s,
+//     sau đó trạm khoá 60 giây (có đồng hồ đếm ngược phía trên).
 //   - THÙNG TIẾP TẾ: rơi xuống quanh robot mỗi 20-30 giây (tối đa 3 thùng).
 //     Chạm vào để nhận ngẫu nhiên: Sửa chữa, Khiên, Quá tải, Bom EMP,
 //     Nam châm, Gói năng lượng. HUD có mũi tên chỉ đường tới thùng gần nhất.
@@ -34,15 +34,16 @@ public class Supports : MonoBehaviour
     public static Supports I;
     readonly List<Crate> crates = new List<Crate>();
     float crateTimer = 18f;
-    float[] padCharge;
-    bool[] padInside;
+    float[] padCooldown, padLeft, padRate;
+    bool[] padInside, padActive;
+    readonly List<TextMesh> padTimers = new List<TextMesh>();
     Transform container;
     static readonly List<Enemy> found = new List<Enemy>();
 
     const int MaxCrates = 3;
-    const float PadHealPerSec = 14f;
-    const float PadCapacity = 90f;        // mỗi trạm hồi tối đa 90 máu rồi phải nạp lại
-    const float PadRecharge = 5f;         // máu/giây nạp lại khi không dùng
+    const float PadHealPercent = 0.35f;   // mỗi lượt hồi 35% máu tối đa
+    const float PadHealTime = 2.5f;       // ... trong 2.5 giây
+    const float PadCooldown = 60f;        // sau đó trạm khoá 60 giây
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void Reg() { Boot.Register(24, () => Boot.New("Supports").AddComponent<Supports>()); }
@@ -56,9 +57,9 @@ public class Supports : MonoBehaviour
 
     void InitPads()
     {
-        padCharge = new float[World.Pads.Count];
-        padInside = new bool[World.Pads.Count];
-        for (int i = 0; i < padCharge.Length; i++) padCharge[i] = PadCapacity;
+        int n = World.Pads.Count;
+        padCooldown = new float[n]; padLeft = new float[n]; padRate = new float[n];
+        padInside = new bool[n]; padActive = new bool[n];
     }
 
     void OnDestroy() { if (I == this) I = null; }
@@ -104,7 +105,7 @@ public class Supports : MonoBehaviour
         crateTimer -= dt;
         if (crateTimer <= 0f)
         {
-            crateTimer = Random.Range(20f, 30f);
+            crateTimer = Random.Range(25f, 35f);
             if (crates.Count < MaxCrates) DropCrate(World.SpawnPointAround(pp, 6f, 11f));
         }
 
@@ -134,42 +135,86 @@ public class Supports : MonoBehaviour
     // =====================================================================
     void UpdatePads(float dt, Player pl, Vector2 pp)
     {
-        if (padCharge == null || padCharge.Length != World.Pads.Count) InitPads();
+        if (padCooldown == null || padCooldown.Length != World.Pads.Count) InitPads();
         for (int i = 0; i < World.Pads.Count; i++)
         {
-            bool inside = (World.Pads[i] - pp).sqrMagnitude < World.PadRadius * World.PadRadius;
-            bool healing = inside && pl.Hp < pl.S.maxHp && padCharge[i] > 0f;
-            if (healing)
+            Vector2 pad = World.Pads[i];
+            bool inside = (pad - pp).sqrMagnitude < World.PadRadius * World.PadRadius;
+
+            if (padCooldown[i] > 0f) padCooldown[i] -= dt;
+
+            // bắt đầu 1 lượt sửa chữa: trạm sẵn sàng + robot bị thương + đứng vào
+            if (!padActive[i] && padCooldown[i] <= 0f && inside && pl.Hp < pl.S.maxHp - 0.5f)
             {
-                float amount = Mathf.Min(PadHealPerSec * dt, padCharge[i], pl.S.maxHp - pl.Hp);
-                pl.Heal(amount);
-                padCharge[i] -= amount;
-                if (Random.value < dt * 6f) Fx.Sparks(pp + Random.insideUnitCircle * 0.5f, new Color(0.4f, 1f, 0.55f), 1);
+                padActive[i] = true;
+                padLeft[i] = pl.S.maxHp * PadHealPercent;
+                padRate[i] = padLeft[i] / PadHealTime;
+                Fx.Label(pp + new Vector2(0f, 1f), Loc.T("ĐANG SỬA CHỮA...", "REPAIRING..."), new Color(0.5f, 1f, 0.6f));
+                Fx.Ring(pad, 0.3f, World.PadRadius * 1.3f, new Color(0.4f, 1f, 0.55f, 0.9f), 0.4f);
+                Sfx.Play(Snd.Heal);
             }
-            else if (!inside)
+            else if (!padActive[i] && padCooldown[i] > 0f && inside && !padInside[i])
             {
-                padCharge[i] = Mathf.Min(PadCapacity, padCharge[i] + PadRecharge * dt);
+                Fx.Label(pp + new Vector2(0f, 1f), Loc.T("TRẠM ĐANG NẠP LẠI", "STATION RECHARGING"), new Color(0.7f, 0.75f, 0.8f));
             }
 
-            if (inside && !padInside[i])
+            if (padActive[i])
             {
-                if (padCharge[i] > 1f) Fx.Label(pp + new Vector2(0f, 1f), Loc.T("TRẠM SỬA CHỮA", "REPAIR STATION"), new Color(0.5f, 1f, 0.6f));
-                else Fx.Label(pp + new Vector2(0f, 1f), Loc.T("ĐANG NẠP LẠI...", "RECHARGING..."), new Color(0.7f, 0.75f, 0.8f));
+                float amount = Mathf.Min(padRate[i] * dt, padLeft[i], pl.S.maxHp - pl.Hp);
+                if (inside && amount > 0f)
+                {
+                    pl.Heal(amount);
+                    padLeft[i] -= amount;
+                    if (Random.value < dt * 8f) Fx.Sparks(pp + Random.insideUnitCircle * 0.5f, new Color(0.4f, 1f, 0.55f), 1);
+                }
+                // hết lượng hồi / rời trạm / đầy máu -> khoá trạm
+                if (!inside || padLeft[i] <= 0.01f || pl.Hp >= pl.S.maxHp - 0.01f)
+                {
+                    padActive[i] = false;
+                    padCooldown[i] = PadCooldown;
+                }
             }
             padInside[i] = inside;
 
-            // đèn chữ thập: sáng theo lượng pin, nhấp nháy khi đang hồi
+            // đèn chữ thập + đồng hồ đếm ngược
+            bool ready = padCooldown[i] <= 0f && !padActive[i];
             if (i < World.PadLights.Count && World.PadLights[i] != null)
             {
-                float k = padCharge[i] / PadCapacity;
-                float a = healing ? 0.6f + 0.4f * Mathf.Abs(Mathf.Sin(Time.time * 8f)) : 0.25f + 0.75f * k;
-                Color c = Color.Lerp(new Color(0.4f, 0.45f, 0.45f), new Color(0.35f, 1f, 0.55f), k);
-                c.a = a;
+                Color c;
+                if (padActive[i]) c = new Color(0.55f, 1f, 0.65f, 0.6f + 0.4f * Mathf.Abs(Mathf.Sin(Time.time * 10f)));
+                else if (ready) c = new Color(0.35f, 1f, 0.55f, 0.75f + 0.25f * Mathf.Sin(Time.time * 2.5f));
+                else c = new Color(0.4f, 0.45f, 0.45f, 0.45f);
                 foreach (var sr in World.PadLights[i].GetComponentsInChildren<SpriteRenderer>()) sr.color = c;
             }
+            var timer = PadTimer(i);
+            bool showTimer = padCooldown[i] > 0f && !padActive[i];
+            timer.gameObject.SetActive(showTimer);
+            if (showTimer) timer.text = Mathf.CeilToInt(padCooldown[i]) + "s";
         }
     }
 
+    // Chữ đếm ngược phía trên trạm
+    TextMesh PadTimer(int i)
+    {
+        while (padTimers.Count <= i)
+        {
+            var go = Boot.New("Pad Timer", container);
+            go.transform.position = World.Pads[padTimers.Count] + new Vector2(0f, World.PadRadius + 0.35f);
+            go.transform.localScale = Vector3.one * 0.07f;
+            var tm = go.AddComponent<TextMesh>();
+            var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            tm.font = font;
+            tm.fontSize = 48;
+            tm.anchor = TextAnchor.MiddleCenter;
+            tm.alignment = TextAlignment.Center;
+            tm.color = new Color(0.75f, 0.8f, 0.85f);
+            var mr = go.GetComponent<MeshRenderer>();
+            mr.sharedMaterial = font.material;
+            mr.sortingOrder = 40;
+            padTimers.Add(tm);
+        }
+        return padTimers[i];
+    }
     // =====================================================================
     //  Thùng tiếp tế
     // =====================================================================
@@ -202,6 +247,7 @@ public class Supports : MonoBehaviour
         int sum = 0; foreach (var w in Weights) sum += w;
         int r = Random.Range(0, sum), k = 0;
         while (r >= Weights[k]) { r -= Weights[k]; k++; }
+        Sfx.Play(Snd.Crate);
         Apply((Kind)k, c.pos);
         Fx.Burst(c.pos, new Color(1f, 0.85f, 0.4f), 2f);
         Fx.Sparks(c.pos, new Color(1f, 0.8f, 0.3f), 10);

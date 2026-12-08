@@ -135,6 +135,14 @@ public static class Run
         if (OnEnd != null) OnEnd();
     }
 
+    // Năng lượng cần để lên cấp tiếp theo: tăng đều thay vì nhân 1.22 mỗi cấp
+    // (cấp 5 ~ 20, cấp 10 ~ 43, cấp 20 ~ 100) -> cuối trận vẫn lên cấp đều đặn
+    public static float NeededFor(int level)
+    {
+        float l = level - 1;
+        return 5f + 2.6f * l + 0.55f * Mathf.Pow(l, 1.5f);
+    }
+
     public static void AddEnergy(float amount)
     {
         Energy += amount;
@@ -142,7 +150,7 @@ public static class Run
         {
             Energy -= EnergyNeeded;
             Level++;
-            EnergyNeeded = EnergyNeeded * 1.22f + 2f;
+            EnergyNeeded = NeededFor(Level);
             if (OnLevelUp != null) OnLevelUp();
         }
     }

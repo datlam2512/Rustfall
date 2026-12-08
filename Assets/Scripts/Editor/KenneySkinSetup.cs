@@ -47,6 +47,12 @@ public static class KenneySkinSetup
                 EditorUtility.SetDirty(existing);
                 AssetDatabase.SaveAssets();
             }
+            // gói quái / âm thanh va chạm mới tải -> gắn 1 lần
+            bool needMonsters = existing.crawlerLook == null || existing.crawlerLook.body == null;
+            bool needImpact = existing.sfxHit == null || existing.sfxHit.Length == 0;
+            if ((needMonsters && AssetDatabase.IsValidFolder("Assets/Art/Kenney/Monsters")) ||
+                (needImpact && AssetDatabase.IsValidFolder("Assets/Audio/Kenney/Impact")))
+                ApplyMonstersAndImpact(existing);
         };
     }
 
@@ -126,6 +132,7 @@ public static class KenneySkinSetup
         skin.robotSize = 1.1f;
 
         ApplyUiAudio(skin);
+        ApplyMonstersAndImpact(skin);
 
         EditorUtility.SetDirty(skin);
         AssetDatabase.SaveAssets();
@@ -209,6 +216,74 @@ public static class KenneySkinSetup
         EditorUtility.SetDirty(skin);
         AssetDatabase.SaveAssets();
         Debug.Log("[Rustfall] Đã gắn âm thanh + UI Kenney vào " + RustfallSceneSetup.SkinPath);
+    }
+
+    // ---------------- Quái lắp ráp (Monster Builder) + âm thanh va chạm (Impact Sounds) ----------------
+    const string Mon = "Assets/Art/Kenney/Monsters/";
+    const string Imp = "Assets/Audio/Kenney/Impact/";
+
+    [MenuItem("Rustfall/Gắn quái + âm thanh va chạm Kenney", priority = 23)]
+    public static void ApplyMonstersMenu()
+    {
+        var skin = AssetDatabase.LoadAssetAtPath<RustfallSkin>(RustfallSceneSetup.SkinPath);
+        if (skin == null) { Apply(); return; }
+        ApplyMonstersAndImpact(skin);
+    }
+
+    public static void ApplyMonstersAndImpact(RustfallSkin skin)
+    {
+        Undo.RecordObject(skin, "Apply Kenney Monsters + Impact");
+        if (AssetDatabase.IsValidFolder("Assets/Art/Kenney/Monsters"))
+        {
+            // Bò sát: xanh lá, tròn, 2 mắt dễ thương, ăng-ten nhỏ
+            skin.crawlerLook = Look("body_greenA", null, "leg_greenD", "eye_cute_light", 2, "mouthB", "detail_green_antenna_small", 1f);
+            // Chạy nhanh: đỏ, thon, 1 mắt giận dữ, nanh, sừng nhỏ, chân dài
+            skin.runnerLook = Look("body_redC", null, "leg_redB", "eye_angry_red", 1, "mouth_closed_fangs", "detail_red_horn_small", 1.05f);
+            // To xác: đen, tròn lớn, có tay, mắt điên, miệng răng to, sừng lớn
+            skin.bruteLook = Look("body_darkB", "arm_darkC", "leg_darkE", "eye_psycho_light", 2, "mouthH", "detail_dark_horn_large", 1f);
+        }
+        if (AssetDatabase.IsValidFolder("Assets/Audio/Kenney/Impact"))
+        {
+            skin.sfxHit = I("impactPunch_medium_000", "impactPunch_medium_001", "impactPunch_medium_002", "impactPunch_medium_003", "impactPunch_medium_004",
+                            "impactSoft_medium_000", "impactSoft_medium_001", "impactSoft_medium_002");
+            skin.sfxEnemyDie = I("impactSoft_heavy_000", "impactSoft_heavy_001", "impactSoft_heavy_002", "impactSoft_heavy_003", "impactSoft_heavy_004");
+            skin.sfxEliteDie = I("impactBell_heavy_000", "impactBell_heavy_001");
+            skin.sfxSaw = I("impactMetal_medium_000", "impactMetal_medium_001", "impactMetal_medium_002", "impactMetal_medium_003", "impactMetal_medium_004");
+            skin.sfxHurt = I("impactPunch_heavy_000", "impactPunch_heavy_001", "impactPunch_heavy_002");
+            skin.sfxBlock = I("impactGlass_light_000", "impactGlass_light_001", "impactGlass_light_002", "impactGlass_light_003", "impactGlass_light_004");
+            skin.sfxCrate = I("impactWood_medium_000", "impactWood_medium_001", "impactWood_medium_002");
+        }
+        EditorUtility.SetDirty(skin);
+        AssetDatabase.SaveAssets();
+        var world = Object.FindAnyObjectByType<World>();
+        if (world != null) world.Build();
+        Debug.Log("[Rustfall] Đã gắn quái Monster Builder + âm thanh va chạm vào " + RustfallSceneSetup.SkinPath);
+    }
+
+    static RustfallSkin.MonsterLook Look(string body, string arm, string leg, string eye, int eyes, string mouth, string detail, float size)
+    {
+        return new RustfallSkin.MonsterLook
+        {
+            body = S1(Mon + body),
+            arm = arm != null ? S1(Mon + arm) : null,
+            leg = S1(Mon + leg),
+            eye = S1(Mon + eye),
+            eyes = eyes,
+            mouth = S1(Mon + mouth),
+            detail = S1(Mon + detail),
+            size = size
+        };
+    }
+
+    static AudioClip[] I(params string[] names)
+    {
+        var list = new List<AudioClip>();
+        foreach (var n in names)
+        {
+            var c = AssetDatabase.LoadAssetAtPath<AudioClip>(Imp + n + ".ogg");
+            if (c != null) list.Add(c); else Debug.LogWarning("[Rustfall] Không thấy âm thanh: " + n);
+        }
+        return list.ToArray();
     }
 
     static Sprite U(string name)

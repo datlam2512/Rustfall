@@ -13,6 +13,10 @@ public class Stats
     public float regen = 0f;          // hồi máu mỗi giây
     public float energyGain = 1f;     // hệ số nhận năng lượng
     public float area = 1f;           // hệ số tầm đánh
+    public float crit = 0f;           // tỉ lệ chí mạng (x2 sát thương)
+    public float thorns = 0f;         // sát thương phản lại quái chạm vào robot
+    public int barrier = 0;           // cấp Lá Chắn Tái Tạo (0 = không có)
+    public float killHeal = 0f;       // tỉ lệ hồi 2 máu mỗi khi hạ quái
 
     public Stats Clone() { return (Stats)MemberwiseClone(); }
 }
@@ -81,10 +85,12 @@ public class Player : MonoBehaviour
     public void ResetForRun()
     {
         S = BaseStats.Clone();
+        BaseUpgrades.ApplyTo(S);          // nâng cấp căn cứ (vĩnh viễn)
         Hp = S.maxHp;
         invuln = 0f;
         ShieldT = 0f;
         OverdriveT = 0f;
+        barrierCd = 0f;
         transform.position = World.PlayerSpawn;
         World.Target = transform;
         if (Body == null) BuildVisual();
@@ -178,6 +184,7 @@ public class Player : MonoBehaviour
         Body.color = flashing ? Color.white : baseCol;
 
         UpdateBuffs(dt);
+        UpdateBarrier(dt);
     }
 
     // =====================================================================
@@ -230,23 +237,37 @@ public class Player : MonoBehaviour
         Radius = 0.45f * (1f + 0.06f * tier);
     }
 
-    public void Hurt(float dmg)
+    // Trả về true nếu robot thực sự bị đánh trúng (để tính phản sát thương)
+    public bool Hurt(float dmg)
     {
-        if (!Run.Active || invuln > 0f) return;
+        if (!Run.Active || invuln > 0f) return false;
         if (ShieldT > 0f)
         {
             // khiên chặn đòn
             invuln = 0.4f;
             Fx.Ring(transform.position, 0.6f, 1.3f, new Color(0.6f, 0.9f, 1f, 0.8f), 0.2f);
-            return;
+            Sfx.Play(Snd.Block);
+            return false;
+        }
+        if (S.barrier > 0 && barrierCd <= 0f)
+        {
+            // Lá Chắn Tái Tạo chặn 1 đòn rồi nạp lại
+            barrierCd = BarrierCooldown;
+            invuln = 0.5f;
+            Fx.Ring(transform.position, 0.5f, 1.8f, new Color(1f, 0.85f, 0.4f, 0.9f), 0.3f);
+            Fx.Sparks(transform.position, new Color(1f, 0.85f, 0.4f), 6);
+            Sfx.Play(Snd.Block);
+            return true;
         }
         Hp -= dmg;
         invuln = 0.5f;
+        Sfx.Play(Snd.Hurt);
         if (Hp <= 0f)
         {
             Hp = 0f;
             Run.End();
         }
+        return true;
     }
 
     // Mất máu liên tục (ao độc...) - không kích hoạt bất tử ngắn
@@ -263,8 +284,26 @@ public class Player : MonoBehaviour
 
     public void Heal(float amount) { Hp = Mathf.Min(S.maxHp, Hp + amount); }
 
+    // ---- Lá Chắn Tái Tạo: chặn 1 đòn, nạp lại sau 20s (cấp 5: 10s) ----
+    float barrierCd;
+    SpriteRenderer barrierRing;
+    float BarrierCooldown { get { return 20f - (S.barrier - 1) * 2.5f; } }
+
+    void UpdateBarrier(float dt)
+    {
+        if (S.barrier <= 0) { if (barrierRing != null) barrierRing.gameObject.SetActive(false); return; }
+        if (barrierCd > 0f) barrierCd -= dt;
+        if (barrierRing == null)
+        {
+            barrierRing = Art.Put(transform, "Barrier", Art.ThinRing, new Color(1f, 0.85f, 0.4f, 0.7f), Vector2.zero, Vector2.one * 1.35f, 13);
+        }
+        bool ready = barrierCd <= 0f;
+        barrierRing.gameObject.SetActive(ready);
+        if (ready) barrierRing.transform.localRotation = Quaternion.Euler(0f, 0f, -Time.time * 90f);
+    }
+
     [Tooltip("Lên cấp hồi bao nhiêu % máu tối đa (1 = hồi đầy)")]
-    [Range(0f, 1f)] public float LevelUpHeal = 1f;
+    [Range(0f, 1f)] public float LevelUpHeal = 0.3f;   // đã có trạm sửa chữa + thùng tiếp tế nên không hồi đầy
 
     public void LevelUpHealNow()
     {

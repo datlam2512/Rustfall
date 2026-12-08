@@ -104,10 +104,17 @@ public static class Upgrades
         }
     }
 
+    // ---- Chống lặp thẻ + Đổi thẻ / Bỏ qua ----
+    static readonly HashSet<string> lastOffer = new HashSet<string>();
+    public const int RerollsPerRun = 3;
+    public static int Rerolls;
+
     public static void ResetRun()
     {
         Levels.Clear();
         Owned.Clear();
+        lastOffer.Clear();
+        Rerolls = RerollsPerRun + BaseUpgrades.BonusRerolls;
         if (Changed != null) Changed();
     }
 
@@ -161,6 +168,7 @@ public static class Upgrades
                 if (d.kind == UpKind.Passive && pCount >= MaxPassives) continue;
             }
             float w = d.weight * (lv > 0 ? 1.15f : 1f);          // ưu tiên nhẹ món đang có
+            if (lastOffer.Contains(d.id)) w *= 0.3f;              // vừa xuất hiện lượt trước -> khó ra lại
             if (d.kind == UpKind.Weapon && lv == 0 && wCount <= 1) w *= 1.4f;   // đầu trận dễ ra vũ khí mới
             pool.Add(d); weights.Add(w);
         }
@@ -182,12 +190,16 @@ public static class Upgrades
             result.Add(pool[pick]);
             pool.RemoveAt(pick); weights.RemoveAt(pick);
         }
-        // không đủ thẻ -> bù bằng thẻ thưởng
-        foreach (var d in All)
+        // không đủ thẻ -> bù bằng thẻ thưởng (ngẫu nhiên, không trùng)
+        var bonus = All.FindAll(d => d.kind == UpKind.Bonus);
+        while (result.Count < n && bonus.Count > 0)
         {
-            if (result.Count >= n) break;
-            if (d.kind == UpKind.Bonus) result.Add(d);
+            int k = Random.Range(0, bonus.Count);
+            result.Add(bonus[k]);
+            bonus.RemoveAt(k);
         }
+        lastOffer.Clear();
+        foreach (var d in result) lastOffer.Add(d.id);
         return result;
     }
 
@@ -468,6 +480,22 @@ public static class Upgrades
         barrel.maxLevel = 2;      // rất mạnh -> chỉ 2 cấp
         barrel.weight = 0.6f;
         l.Add(barrel);
+        l.Add(Passive("crit", "Ma Trận Chí Mạng", "Crit Matrix",
+            () => Loc.T(P("+8% tỉ lệ chí mạng") + " (gây " + P("x2 sát thương") + ").", P("+8% crit chance") + " (deals " + P("x2 damage") + ")."),
+            lv => St.crit += 0.08f,
+            new[] { new IconPart(5, 0, 0, 88, 88), new IconPart(2, 0, 0, 30, 76), new IconPart(2, 0, 0, 76, 30), new IconPart(1, 0, 0, 16, 16, 0, true) }));
+        l.Add(Passive("thorns", "Giáp Gai Điện", "Static Thorns",
+            () => Loc.T("Quái chạm vào robot bị " + P("phản 15 sát thương") + " bằng tia điện.", "Enemies that touch the robot take " + P("15 damage") + " back."),
+            lv => St.thorns += 15f,
+            new[] { new IconPart(1, 0, 0, 50, 50), new IconPart(3, 0, 38, 18, 20), new IconPart(3, 0, -38, 18, 20, 180), new IconPart(3, 38, 0, 18, 20, -90), new IconPart(3, -38, 0, 18, 20, 90), new IconPart(0, 4, 4, 8, 26, 25, true) }));
+        l.Add(Passive("barrier", "Lá Chắn Tái Tạo", "Regen Barrier",
+            () => Loc.T(H("Chặn hoàn toàn 1 đòn") + ", nạp lại sau " + Sp("20 giây") + " (mỗi cấp " + Sp("-2.5 giây") + ").", H("Blocks 1 hit") + " completely, recharges in " + Sp("20s") + " (" + Sp("-2.5s") + " per level)."),
+            lv => St.barrier = lv,
+            new[] { new IconPart(4, 0, 0, 86, 86), new IconPart(2, 0, 0, 44, 52), new IconPart(2, 0, 0, 22, 26, 0, true) }));
+        l.Add(Passive("salvager", "Bộ Thu Hồi Sinh Học", "Bio Salvager",
+            () => Loc.T("Mỗi quái bị hạ có " + H("+4% cơ hội hồi 2 máu") + ".", "Each kill has a " + H("+4% chance to heal 2 HP") + "."),
+            lv => St.killHeal += 0.04f,
+            new[] { new IconPart(1, -12, 6, 40, 40), new IconPart(1, 12, 6, 40, 40), new IconPart(3, 0, -18, 56, 38, 180), new IconPart(0, 0, 4, 8, 22), new IconPart(0, 0, 4, 22, 8) }));
 
         // ------------------------------ THẺ THƯỞNG ------------------------------
         l.Add(new UpgradeDef
@@ -477,6 +505,14 @@ public static class Upgrades
             desc = lv => Loc.T("Hồi ngay " + H("35% máu tối đa") + ".", "Instantly restore " + H("35% max HP") + "."),
             apply = lv => Player.Instance.Heal(Player.Instance.S.maxHp * 0.35f),
             icon = new[] { new IconPart(4, 0, 0, 80, 80), new IconPart(0, 0, 0, 16, 50), new IconPart(0, 0, 0, 50, 16) }
+        });
+        l.Add(new UpgradeDef
+        {
+            id = "energypack", kind = UpKind.Bonus, maxLevel = 999,
+            name = () => Loc.T("Gói Năng Lượng", "Energy Pack"),
+            desc = lv => Loc.T("Nạp ngay " + N("50% thanh năng lượng") + ".", "Instantly fill " + N("50% of the energy bar") + "."),
+            apply = lv => Run.AddEnergy(Run.EnergyNeeded * 0.5f),
+            icon = new[] { new IconPart(6, 0, 0, 90, 90, 0, false, 0.4f), new IconPart(2, 0, 0, 44, 66), new IconPart(2, 0, 0, 20, 30, 0, true) }
         });
         l.Add(new UpgradeDef
         {

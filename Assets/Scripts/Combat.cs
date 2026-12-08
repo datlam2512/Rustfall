@@ -23,6 +23,8 @@ public class Enemy
     public Transform visual;
     public SpriteRenderer body;
     public Color baseColor;
+    public Color fxColor;          // màu tia lửa / vòng nổ khi trúng, chết
+    public bool monster;           // dùng ảnh quái lắp ráp (Kenney Monster Builder)
     public Vector2 pos, knock;
     public float hp, maxHp, flash, radius, damage, xp, slowT;
     public bool alive, elite;
@@ -39,7 +41,7 @@ public class Director : MonoBehaviour
 
     readonly Dictionary<EnemyType, Stack<Enemy>> pool = new Dictionary<EnemyType, Stack<Enemy>>();
     Transform container;
-    float spawnAcc, swarmTimer = 50f, eliteTimer = 120f;
+    float spawnAcc, swarmTimer = 55f, eliteTimer = 120f;
 
     // ---- Lưới chia ô để tìm quái gần một điểm thật nhanh ----
     const float Cell = 2f;
@@ -86,7 +88,8 @@ public class Director : MonoBehaviour
     void Spawn(float dt)
     {
         float min = Run.Clock / 60f;
-        float rate = Mathf.Min(0.6f + min * 0.75f, 8f);          // số quái mỗi giây
+        // ---- Cân bằng: số quái mỗi giây tăng nhanh 5 phút đầu, sau đó chậm lại ----
+        float rate = Mathf.Min(0.7f + min * 0.7f + Mathf.Max(0f, min - 5f) * 0.3f, 8.5f);
         if (Alive.Count < MaxAlive)
         {
             spawnAcc += rate * dt;
@@ -96,8 +99,8 @@ public class Director : MonoBehaviour
         swarmTimer -= dt;                                          // đợt bầy đàn vây quanh
         if (swarmTimer <= 0f)
         {
-            swarmTimer = 50f;
-            int n = Mathf.Min(12 + (int)(min * 4f), 40);
+            swarmTimer = 60f;
+            int n = Mathf.Min(12 + (int)(min * 3f), 36);
             Vector2 c = Player.Instance.transform.position;
             for (int i = 0; i < n && Alive.Count < MaxAlive; i++)
             {
@@ -110,14 +113,17 @@ public class Director : MonoBehaviour
         eliteTimer -= dt;                                          // quái tinh anh
         if (eliteTimer <= 0f)
         {
-            eliteTimer = 120f;
+            eliteTimer = min >= 5f ? 75f : 105f;               // sau phút 5 tinh anh dày hơn
             SpawnOne(Brute, true);
         }
     }
 
     EnemyType PickType(float min)
     {
-        float wc = 1f, wr = min >= 1f ? 0.55f : 0f, wb = min >= 2.5f ? 0.18f + min * 0.02f : 0f;
+        // phút 0-1: bò sát | 1-2.5: + chạy nhanh | 2.5+: + to xác, tỉ lệ to xác tăng dần
+        float wc = Mathf.Max(0.45f, 1f - min * 0.06f);
+        float wr = min >= 1f ? Mathf.Min(0.35f + min * 0.05f, 0.7f) : 0f;
+        float wb = min >= 2.5f ? Mathf.Min(0.12f + (min - 2.5f) * 0.04f, 0.45f) : 0f;
         float r = Random.value * (wc + wr + wb);
         if (r < wc) return Crawler;
         if (r < wc + wr) return Runner;
@@ -154,12 +160,13 @@ public class Director : MonoBehaviour
         Stack<Enemy> st;
         if (!pool.TryGetValue(type, out st)) { st = new Stack<Enemy>(); pool[type] = st; }
         Enemy e = st.Count > 0 ? st.Pop() : Build(type);
-        float scale = 1f + Run.Clock / 60f * 0.28f;                // máu tăng theo thời gian
+        float m = Run.Clock / 60f;
+        float scale = 1f + m * 0.3f + m * m * 0.015f;               // máu tăng theo thời gian (10 phút ~ x5.5)
         e.elite = elite;
         e.maxHp = e.hp = type.hp * scale * (elite ? 14f : 1f);
-        e.damage = type.damage * (elite ? 1.6f : 1f);
+        e.damage = type.damage * (elite ? 1.6f : 1f) * (1f + m * 0.06f);   // đánh đau dần
         e.radius = type.radius * (elite ? 1.7f : 1f);
-        e.xp = type.xp * (elite ? 8f : 1f);
+        e.xp = type.xp * (elite ? 8f : 1f) * (1f + m * 0.08f);              // rơi nhiều năng lượng hơn về cuối
         e.pos = pos;
         e.knock = Vector2.zero;
         e.flash = 0f;
@@ -186,6 +193,17 @@ public class Director : MonoBehaviour
         var elite = Art.Put(e.t, "Elite", Art.Ring, new Color(1f, 0.8f, 0.25f, 0.9f), Vector2.zero, Vector2.one * type.radius * 2.6f, 7);
         elite.gameObject.SetActive(false);
         var v = e.visual;
+        e.fxColor = c;
+
+        // Có bộ phận quái trong Skin -> lắp ráp quái từ ảnh
+        var skin = UiKit.Skin;
+        var look = skin != null ? skin.LookFor(type.id) : null;
+        if (look != null && look.body != null)
+        {
+            BuildMonster(e, look, type);
+            return e;
+        }
+
         switch (type.look)
         {
             case 0: // bò sát tím: thân tròn, chân, 2 mắt
@@ -219,6 +237,55 @@ public class Director : MonoBehaviour
         }
         e.baseColor = c;
         return e;
+    }
+
+    // Lắp quái: thân ở giữa, chân dưới, tay hai bên, mắt + miệng trên thân, sừng trên đầu
+    static void BuildMonster(Enemy e, RustfallSkin.MonsterLook look, EnemyType type)
+    {
+        var v = e.visual;
+        float target = type.radius * 2.3f * look.size;                 // chiều cao thân (đơn vị bản đồ)
+        Vector2 bs = look.body.bounds.size;
+        float k = target / Mathf.Max(bs.x, bs.y);                      // hệ số chung cho mọi bộ phận
+        float w = bs.x * k, h = bs.y * k;
+        System.Func<Sprite, Vector2, int, bool, SpriteRenderer> part = (s, pos, order, flip) =>
+        {
+            var sr = Art.Put(v, s.name, s, Color.white, pos, Vector2.one * k, order);
+            sr.flipX = flip;
+            return sr;
+        };
+
+        if (look.leg != null)
+        {
+            float lh = look.leg.bounds.size.y * k;
+            part(look.leg, new Vector2(-w * 0.22f, -h * 0.38f - lh * 0.3f), 6, true);
+            part(look.leg, new Vector2(w * 0.22f, -h * 0.38f - lh * 0.3f), 6, false);
+        }
+        if (look.arm != null)
+        {
+            float ah = look.arm.bounds.size.y * k;
+            part(look.arm, new Vector2(-w * 0.48f, -h * 0.05f - ah * 0.15f), 7, true);
+            part(look.arm, new Vector2(w * 0.48f, -h * 0.05f - ah * 0.15f), 7, false);
+        }
+        if (look.detail != null)
+        {
+            part(look.detail, new Vector2(-w * 0.26f, h * 0.48f), 7, true);
+            part(look.detail, new Vector2(w * 0.26f, h * 0.48f), 7, false);
+        }
+        e.body = part(look.body, Vector2.zero, 8, false);
+        if (look.eye != null)
+        {
+            int n = Mathf.Clamp(look.eyes, 1, 3);
+            float eyeK = k * (n == 1 ? 1.25f : 1f);
+            for (int i = 0; i < n; i++)
+            {
+                float x = n == 1 ? 0f : (i - (n - 1) * 0.5f) * w * 0.32f;
+                var eye = Art.Put(v, "Eye", look.eye, Color.white, new Vector2(x, h * 0.12f), Vector2.one * eyeK, 9);
+                eye.flipX = i == 0 && n > 1;
+            }
+        }
+        if (look.mouth != null) part(look.mouth, new Vector2(0f, -h * 0.17f), 9, false);
+        e.baseColor = Color.white;
+        e.monster = true;
     }
 
     static void Eye(Transform v, Vector2 at, float size)
@@ -269,10 +336,15 @@ public class Director : MonoBehaviour
             float bob = 1f + Mathf.Sin((Time.time + i * 0.37f) * 10f) * 0.05f;
             e.visual.localScale = new Vector3(sx * bob, 2f - bob, 1f);
 
-            if (e.flash > 0f) { e.flash -= dt; e.body.color = Color.white; }
+            if (e.flash > 0f) { e.flash -= dt; e.body.color = e.monster ? new Color(1f, 0.45f, 0.45f) : Color.white; }
             else e.body.color = e.baseColor;
 
-            if (d < e.radius + pl.Radius) pl.Hurt(e.damage);
+            if (d < e.radius + pl.Radius && pl.Hurt(e.damage) && pl.S.thorns > 0f)
+            {
+                // Giáp Gai Điện: phản sát thương + tia điện nhỏ
+                Fx.Bolt(pp, e.pos, new Color(1f, 0.85f, 0.4f));
+                Hit(e, pl.S.thorns * pl.S.damage, -dir, 6f);
+            }
         }
     }
 
@@ -282,11 +354,15 @@ public class Director : MonoBehaviour
     public static void Hit(Enemy e, float dmg, Vector2 knockDir, float knock = 4f)
     {
         if (e == null || !e.alive) return;
+        // Ma Trận Chí Mạng: x2 sát thương
+        bool crit = Player.Instance != null && Player.Instance.S.crit > 0f && Random.value < Player.Instance.S.crit;
+        if (crit) dmg *= 2f;
         e.hp -= dmg;
         e.flash = 0.08f;
         e.knock += knockDir * (e.elite ? knock * 0.15f : knock);
-        Fx.Number(e.pos + new Vector2(0f, e.radius + 0.2f), dmg);
-        if (Random.value < 0.35f) Fx.Sparks(e.pos, e.baseColor, 2);
+        Fx.Number(e.pos + new Vector2(0f, e.radius + 0.2f), dmg, crit);
+        if (Random.value < 0.35f) Fx.Sparks(e.pos, e.fxColor, 2);
+        Sfx.Play(Snd.Hit);
         if (e.hp <= 0f) Kill(e);
     }
 
@@ -311,8 +387,11 @@ public class Director : MonoBehaviour
         e.alive = false;
         Alive.Remove(e);
         Run.Kills++;
-        Fx.Burst(e.pos, e.baseColor, e.radius * 2.6f);
-        Fx.Sparks(e.pos, e.baseColor, e.elite ? 16 : 5);
+        // Bộ Thu Hồi Sinh Học: có cơ hội hồi máu khi hạ quái
+        var pl = Player.Instance;
+        if (pl != null && pl.S.killHeal > 0f && Random.value < pl.S.killHeal) pl.Heal(2f);
+        Fx.Burst(e.pos, e.fxColor, e.radius * 2.6f);
+        Fx.Sparks(e.pos, e.fxColor, e.elite ? 16 : 5);
         if (e.elite) { World.Shake(0.45f); Fx.Ring(e.pos, 0.5f, 4f, new Color(1f, 0.8f, 0.3f, 0.9f), 0.45f); }
         Sfx.Play(e.elite ? Snd.EliteDie : Snd.EnemyDie);
 
@@ -667,7 +746,7 @@ public class Fx : MonoBehaviour
     }
 
     // Số sát thương bay lên
-    public static void Number(Vector2 p, float dmg)
+    public static void Number(Vector2 p, float dmg, bool crit = false)
     {
         if (I == null || !Settings.DamageNumbers) return;
         Item it = I.textPool.Count > 0 ? I.textPool.Pop() : I.NewText();
@@ -676,7 +755,8 @@ public class Fx : MonoBehaviour
         it.text.transform.position = p + Random.insideUnitCircle * 0.2f;
         it.vel = new Vector2(0f, 1.6f);
         it.s0 = it.s1 = Vector3.one * 0.06f;
-        it.c = dmg >= 30f ? new Color(1f, 0.75f, 0.3f) : Color.white;
+        it.c = crit ? new Color(1f, 0.35f, 0.3f) : dmg >= 30f ? new Color(1f, 0.75f, 0.3f) : Color.white;
+        if (crit) { it.text.text += "!"; it.s0 = it.s1 = Vector3.one * 0.085f; }
         it.life = it.max = 0.5f;
         I.live.Add(it);
     }

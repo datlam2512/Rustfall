@@ -49,6 +49,12 @@ public static class Settings
     public static int ScrapBank { get { return PlayerPrefs.GetInt("rf.bank", 0); } }
     public static int Runs { get { return PlayerPrefs.GetInt("rf.runs", 0); } }
 
+    public static void SpendScrap(int amount)
+    {
+        PlayerPrefs.SetInt("rf.bank", Mathf.Max(0, ScrapBank - amount));
+        PlayerPrefs.Save();
+    }
+
     // Ghi kết quả 1 trận. Trả về true nếu lập kỷ lục thời gian mới.
     public static bool RecordRun(float time, int kills, int scrap)
     {

@@ -24,7 +24,7 @@ public class GameUI : MonoBehaviour
 
     // Lên cấp
     GameObject levelPanel;
-    Text levelTitle, levelHint;
+    Text levelTitle, levelHint, btnReroll, btnSkip;
     readonly List<Card> cards = new List<Card>();
     List<UpgradeDef> offer;
     int pending;
@@ -179,6 +179,7 @@ public class GameUI : MonoBehaviour
         levelTitle.text = Loc.T("LÊN CẤP!", "LEVEL UP!");
         levelHint.text = Loc.T("Chọn 1 nâng cấp  •  phím 1 / 2 / 3 hoặc bấm vào thẻ",
                                "Choose 1 upgrade  •  press 1 / 2 / 3 or click a card");
+        if (btnReroll != null && offer != null) FillCards();
         escHint.text = Loc.T("ESC  Tạm dừng / Cài đặt", "ESC  Pause / Settings");
         if (offer != null && levelPanel.activeSelf) FillCards();
         RebuildSlots();
@@ -259,7 +260,12 @@ public class GameUI : MonoBehaviour
         shadow.effectDistance = new Vector2(3, -3);
 
         levelHint = UiKit.Txt(dim.rectTransform, "Hint", 22, UiKit.TextDim, TextAnchor.MiddleCenter, false);
-        UiKit.Center(levelHint.rectTransform, new Vector2(0, -340), new Vector2(1000, 40));
+        UiKit.Center(levelHint.rectTransform, new Vector2(0, -420), new Vector2(1000, 40));
+
+        // Đổi thẻ (giới hạn mỗi trận) / Bỏ qua (nhận phế liệu)
+        btnReroll = UiKit.DarkButton(dim.rectTransform, "Reroll", new Vector2(-170, -340), new Vector2(300, 60), false, Reroll, 21);
+        btnSkip = UiKit.DarkButton(dim.rectTransform, "Skip", new Vector2(170, -340), new Vector2(300, 60), false, Skip, 21);
+        btnReroll.transform.parent.parent.gameObject.AddComponent<CanvasGroup>();
 
         for (int i = 0; i < 3; i++) cards.Add(BuildCard(dim.rectTransform, i));
         levelPanel.SetActive(false);
@@ -358,6 +364,9 @@ public class GameUI : MonoBehaviour
 
     void FillCards()
     {
+        btnReroll.text = Loc.T("ĐỔI THẺ", "REROLL") + "  (" + Upgrades.Rerolls + ")";
+        btnReroll.transform.parent.parent.GetComponent<CanvasGroup>().alpha = Upgrades.Rerolls > 0 ? 1f : 0.4f;
+        btnSkip.text = Loc.T("BỎ QUA  +", "SKIP  +") + SkipScrap + Loc.T(" PHẾ LIỆU", " SCRAP");
         for (int i = 0; i < cards.Count; i++)
         {
             var c = cards[i];
@@ -417,6 +426,30 @@ public class GameUI : MonoBehaviour
             if (key >= 0 && key < offer.Count) Pick(key);
         }
     }
+
+    void Reroll()
+    {
+        if (offer == null || Run.Paused || Upgrades.Rerolls <= 0) return;
+        Upgrades.Rerolls--;
+        offer = Upgrades.Roll(3);
+        shownAt = Time.unscaledTime;
+        foreach (var c in cards) c.hover = 0f;
+        FillCards();
+    }
+
+    void Skip()
+    {
+        if (offer == null || Run.Paused) return;
+        Run.Scrap += SkipScrap;
+        if (Player.Instance != null) Fx.Label((Vector2)Player.Instance.transform.position + Vector2.up, "+" + SkipScrap + Loc.T(" phế liệu", " scrap"), new Color(1f, 0.85f, 0.4f));
+        pending = Mathf.Max(0, pending - 1);
+        if (pending > 0 && Run.Playing) { ShowLevelUp(); return; }
+        levelPanel.SetActive(false);
+        offer = null;
+        Run.Frozen = false;
+    }
+
+    const int SkipScrap = 5;
 
     void Pick(int index)
     {

@@ -7,7 +7,7 @@ using UnityEngine;
 //  - Tiếng nền lặp lại (ambience).
 //  - Âm lượng lấy từ Settings (bảng Cài đặt khi bấm ESC).
 // =====================================================================
-public enum Snd { Shoot, Missile, Explode, Zap, Saw, EnemyDie, EliteDie, Hurt, Pickup, LevelUp, CardPick, Heal, GameOver, Click, Evolve, Beam }
+public enum Snd { Shoot, Missile, Explode, Zap, Saw, EnemyDie, EliteDie, Hurt, Pickup, LevelUp, CardPick, Heal, GameOver, Click, Evolve, Beam, Hit, Block, Crate }
 
 public class Sfx : MonoBehaviour
 {
@@ -15,15 +15,15 @@ public class Sfx : MonoBehaviour
 
     //                                   Shoot Missile Explode Zap  Saw   Die   Elite Hurt  Pick  LvUp  Card  Heal  Over  Click
     //                                   ... Evolve Beam
-    static readonly float[] Volume =   { 0.20f, 0.35f, 0.45f, 0.35f, 0.22f, 0.28f, 0.75f, 0.55f, 0.16f, 0.6f, 0.5f, 0.5f, 0.75f, 0.4f, 0.8f, 0.55f };
-    static readonly float[] MinGap =   { 0.06f, 0.10f, 0.06f, 0.10f, 0.07f, 0.035f, 0f, 0.35f, 0.045f, 0f, 0f, 0.2f, 0f, 0.04f, 0f, 0.12f };
-    static readonly float[] PitchVar = { 0.08f, 0.06f, 0.10f, 0.08f, 0.12f, 0.15f, 0f, 0.05f, 0.10f, 0f, 0.02f, 0f, 0f, 0.03f, 0f, 0.06f };
+    static readonly float[] Volume =   { 0.20f, 0.35f, 0.45f, 0.35f, 0.22f, 0.28f, 0.75f, 0.55f, 0.16f, 0.6f, 0.5f, 0.5f, 0.75f, 0.4f, 0.8f, 0.55f, 0.16f, 0.5f, 0.55f };
+    static readonly float[] MinGap =   { 0.06f, 0.10f, 0.06f, 0.10f, 0.07f, 0.035f, 0f, 0.35f, 0.045f, 0f, 0f, 0.2f, 0f, 0.04f, 0f, 0.12f, 0.05f, 0.1f, 0f };
+    static readonly float[] PitchVar = { 0.08f, 0.06f, 0.10f, 0.08f, 0.12f, 0.15f, 0f, 0.05f, 0.10f, 0f, 0.02f, 0f, 0f, 0.03f, 0f, 0.06f, 0.15f, 0.05f, 0.05f };
 
     static Sfx I;
     AudioSource[] voices;
     AudioSource amb;
     int next;
-    readonly float[] last = new float[16];
+    readonly float[] last = new float[19];
     float ambBase;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -94,6 +94,9 @@ public class Sfx : MonoBehaviour
             case Snd.GameOver: return k.sfxGameOver;
             case Snd.Evolve: return k.sfxLevelUp;
             case Snd.Beam: return k.sfxExplode;
+            case Snd.Hit: return k.sfxHit;
+            case Snd.Block: return k.sfxBlock;
+            case Snd.Crate: return k.sfxCrate;
             default: return k.sfxClick;
         }
     }

@@ -3,49 +3,64 @@ using UnityEngine;
 using UnityEngine.UI;
 
 // =====================================================================
-//  MENUS.CS - các màn hình ngoài trận:
-//   - MENU CHÍNH khi vào game (camera lượn quanh hành tinh phía sau)
-//   - HƯỚNG DẪN chơi
-//   - CÀI ĐẶT / TẠM DỪNG (phím ESC): ngôn ngữ, âm lượng, số sát thương, rung màn hình
-//   - MÀN THUA: thống kê đếm số, kỷ lục, trang bị đã dùng
+//  MENUS.CS - các màn hình ngoài trận, cùng phong cách "tối viền vàng"
+//  với thẻ nâng cấp:
+//   - MENU CHÍNH (camera lượn quanh hành tinh phía sau)
+//   - HƯỚNG DẪN: 8 ô minh hoạ có icon
+//   - CÀI ĐẶT / TẠM DỪNG (ESC): thanh trượt vàng, công tắc gạt, chọn ngôn ngữ
+//   - MÀN THUA "TÍN HIỆU ĐÃ MẤT": nhật ký hộp đen chạy chữ, con dấu đánh giá,
+//     thẻ trang bị cuối trận
 // =====================================================================
 public class Menus : MonoBehaviour
 {
-    RustfallSkin skin;
     RectTransform root;
 
-    // Menu chính
+    // ---------------- Menu chính ----------------
     GameObject mainMenu;
     Text tagline, subtitle, records, tip, version;
-    readonly List<RectTransform> mainButtons = new List<RectTransform>();
-    Text btnStart, btnSettings, btnHowTo, btnQuit;
+    readonly List<CanvasGroup> mainButtons = new List<CanvasGroup>();
+    Text btnStart, btnBase, btnSettings, btnHowTo, btnQuit;
+
+    // ---------------- Căn cứ ----------------
+    GameObject basePanel;
+    Text baseTitle, baseSub, baseBank, baseBack;
+    class BaseTile { public BaseUpgrades.Def d; public Text name, effect, next, btn; public RectTransform pips; public Image glow; public CanvasGroup btnGroup; public float flash; }
+    readonly List<BaseTile> baseTiles = new List<BaseTile>();
     RectTransform titleRt;
     float menuT, tipT;
     int tipIndex;
 
-    // Hướng dẫn
+    // ---------------- Hướng dẫn ----------------
     GameObject howTo;
-    Text howTitle, howBody, howBack;
+    Text howTitle, howKeys, howBack;
+    readonly Text[] howHead = new Text[8];
+    readonly Text[] howText = new Text[8];
 
-    // Cài đặt / tạm dừng
+    // ---------------- Cài đặt / tạm dừng ----------------
     GameObject settings;
-    bool settingsLight, settingsFromMenu;
-    Text setTitle, lblLang, lblMaster, lblSfx, lblMusic, lblDmg, lblShake;
-    Text valMaster, valSfx, valMusic, btnVi, btnEn, btnDmg, btnShake;
-    Text btnResume, btnRestart, btnMenu, btnBack;
+    bool settingsFromMenu;
+    Text setTitle, setSub, secAudio, secDisplay, secLang;
+    Text lblMaster, lblSfx, lblMusic, lblDmg, lblShake, valMaster, valSfx, valMusic, stDmg, stShake;
+    Text btnVi, btnEn, btnResume, btnRestart, btnMenu, btnBack;
+    Image segVi, segEn;
     GameObject pauseRow, backRow;
     Slider sMaster, sSfx, sMusic;
+    UiSwitch swDmg, swShake;
 
-    // Màn thua
+    // ---------------- Màn thua ----------------
     GameObject gameOver;
-    bool overLight;
-    Text overHeadline, overFlavor, overTab, overForm, overLoadoutTitle, overRecord, btnAgain, btnOverMenu;
-    RectTransform overHeadRt, loadout, recordRt;
-    readonly Text[] tileLabel = new Text[4];
-    readonly Text[] tileValue = new Text[4];
+    Text goTitle, goTitleR, goTitleC, goSub, goLogHead, goGradeLabel, goGrade, goRecord, goLoadoutTitle, btnAgain, btnOverMenu, goCursor;
+    RectTransform goTitleRt, goStamp, goLoadout;
+    Image goStampRing, goStampInner;
+    readonly Text[] logLabel = new Text[5];
+    readonly Text[] logValue = new Text[5];
     float overT;
     bool newRecord;
-    int reward;
+    int reward, evolvedCount;
+    string grade;
+    Color gradeColor;
+    Biome deathBiome;
+    float glitchT;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void Reg()
@@ -60,12 +75,12 @@ public class Menus : MonoBehaviour
 
     void Awake()
     {
-        skin = UiKit.Skin;
         UiKit.EnsureEventSystem();
         root = UiKit.MakeCanvas(gameObject, 110);
 
         BuildMainMenu();
         BuildHowTo();
+        BuildBase();
         BuildSettings();
         BuildGameOver();
 
@@ -76,6 +91,16 @@ public class Menus : MonoBehaviour
     }
 
     void OnDestroy() { Loc.Changed -= Relabel; }
+
+    static Image Dim(Transform parent, string name, float alpha)
+    {
+        var d = UiKit.Img(parent, name, UiArt.White, new Color(0.01f, 0.015f, 0.03f, alpha));
+        UiKit.Stretch(d.rectTransform, 0);
+        var v = UiKit.Img(d.rectTransform, "Vignette", UiArt.Vignette, new Color(0f, 0f, 0f, 0.8f));
+        UiKit.Stretch(v.rectTransform, 0);
+        v.raycastTarget = false;
+        return d;
+    }
 
     // =====================================================================
     //  MENU CHÍNH
@@ -89,19 +114,25 @@ public class Menus : MonoBehaviour
         var vig = UiKit.Img(m, "Vignette", UiArt.Vignette, new Color(0f, 0f, 0.02f, 0.9f));
         UiKit.Stretch(vig.rectTransform, 0);
         vig.raycastTarget = false;
-        var side = UiKit.Img(m, "Side", UiArt.White, new Color(0.02f, 0.03f, 0.05f, 0.72f));
-        UiKit.Anchor(side.rectTransform, new Vector2(0, 0), new Vector2(0, 1), new Vector2(0, 0.5f), Vector2.zero, new Vector2(760, 0));
+        var side = UiKit.Img(m, "Side", UiArt.White, new Color(0.02f, 0.03f, 0.05f, 0.78f));
+        UiKit.Anchor(side.rectTransform, new Vector2(0, 0), new Vector2(0, 1), new Vector2(0, 0.5f), Vector2.zero, new Vector2(820, 0));
         var edge = UiKit.Img(m, "Edge", UiArt.White, new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.5f));
-        UiKit.Anchor(edge.rectTransform, new Vector2(0, 0), new Vector2(0, 1), new Vector2(0, 0.5f), new Vector2(760, 0), new Vector2(3, 0));
+        UiKit.Anchor(edge.rectTransform, new Vector2(0, 0), new Vector2(0, 1), new Vector2(0, 0.5f), new Vector2(820, 0), new Vector2(3, 0));
 
         tagline = UiKit.Txt(m, "Tagline", 22, new Color(0.55f, 0.88f, 1f), TextAnchor.MiddleLeft, true);
-        UiKit.Anchor(tagline.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(110, -120), new Vector2(620, 34));
+        UiKit.Anchor(tagline.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(110, -120), new Vector2(640, 34));
 
-        var title = UiKit.Txt(m, "Title", 108, UiKit.Gold, TextAnchor.MiddleLeft, true, true);
+        // Tiêu đề: cỡ chữ vừa trong khung bên trái, không tràn qua vạch
+        var title = UiKit.Txt(m, "Title", 92, UiKit.Gold, TextAnchor.MiddleLeft, true, true);
         title.text = "RUSTFALL";
-        title.horizontalOverflow = HorizontalWrapMode.Overflow;   // font Kenney rộng -> không cho xuống dòng
+        title.horizontalOverflow = HorizontalWrapMode.Overflow;
+        title.resizeTextForBestFit = true;
+        title.resizeTextMinSize = 60;
+        title.resizeTextMaxSize = 92;
+        title.horizontalOverflow = HorizontalWrapMode.Wrap;
+        title.verticalOverflow = VerticalWrapMode.Truncate;     // bắt buộc để tự co chữ vừa khung
         titleRt = title.rectTransform;
-        UiKit.Anchor(titleRt, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(104, -150), new Vector2(760, 150));
+        UiKit.Anchor(titleRt, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(104, -150), new Vector2(660, 130));
         var outline = title.gameObject.AddComponent<Outline>();
         outline.effectColor = new Color(0.25f, 0.12f, 0.05f, 0.9f);
         outline.effectDistance = new Vector2(3, -3);
@@ -109,26 +140,28 @@ public class Menus : MonoBehaviour
         sh.effectColor = new Color(0, 0, 0, 0.7f);
         sh.effectDistance = new Vector2(6, -8);
 
-        subtitle = UiKit.Txt(m, "Subtitle", 26, UiKit.TextDim, TextAnchor.UpperLeft, false);
-        UiKit.Anchor(subtitle.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(112, -300), new Vector2(620, 80));
+        subtitle = UiKit.Txt(m, "Subtitle", 25, UiKit.TextDim, TextAnchor.UpperLeft, false);
+        UiKit.Anchor(subtitle.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(112, -290), new Vector2(640, 90));
 
         var col = UiKit.NewRect(m, "Buttons");
-        UiKit.Anchor(col, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(330, -110), new Vector2(440, 420));
-        btnStart = UiKit.Button(col, "Start", new Vector2(0, 135), new Vector2(440, 78), new Color(1f, 0.84f, 0.5f), StartGame, 30);
-        btnSettings = UiKit.Button(col, "Settings", new Vector2(0, 45), new Vector2(440, 70), Color.white, () => OpenSettings(true));
-        btnHowTo = UiKit.Button(col, "HowTo", new Vector2(0, -38), new Vector2(440, 70), Color.white, OpenHowTo);
-        btnQuit = UiKit.Button(col, "Quit", new Vector2(0, -121), new Vector2(440, 70), new Color(0.85f, 0.86f, 0.9f), Quit);
-        foreach (var b in new[] { btnStart, btnSettings, btnHowTo, btnQuit }) mainButtons.Add((RectTransform)b.transform.parent);
+        UiKit.Anchor(col, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(340, -110), new Vector2(460, 420));
+        btnStart = UiKit.DarkButton(col, "Start", new Vector2(0, 160), new Vector2(460, 80), true, StartGame, 30);
+        btnBase = UiKit.DarkButton(col, "Base", new Vector2(0, 74), new Vector2(460, 66), false, OpenBase, 24);
+        btnSettings = UiKit.DarkButton(col, "Settings", new Vector2(0, 0), new Vector2(460, 66), false, () => OpenSettings(true), 24);
+        btnHowTo = UiKit.DarkButton(col, "HowTo", new Vector2(0, -74), new Vector2(460, 66), false, OpenHowTo, 24);
+        btnQuit = UiKit.DarkButton(col, "Quit", new Vector2(0, -148), new Vector2(460, 66), false, Quit, 24);
+        foreach (var b in new[] { btnStart, btnBase, btnSettings, btnHowTo, btnQuit })
+            mainButtons.Add(b.transform.parent.parent.gameObject.AddComponent<CanvasGroup>());
 
         records = UiKit.Txt(m, "Records", 21, UiKit.Cream, TextAnchor.LowerLeft, false);
-        UiKit.Anchor(records.rectTransform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0), new Vector2(112, 92), new Vector2(620, 90));
+        UiKit.Anchor(records.rectTransform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0), new Vector2(112, 92), new Vector2(660, 90));
         records.lineSpacing = 1.2f;
         version = UiKit.Txt(m, "Version", 16, new Color(0.55f, 0.58f, 0.66f), TextAnchor.LowerLeft, false);
-        UiKit.Anchor(version.rectTransform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0), new Vector2(112, 34), new Vector2(620, 26));
+        UiKit.Anchor(version.rectTransform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0), new Vector2(112, 34), new Vector2(660, 26));
 
         var tipBox = UiKit.Img(m, "Tip Box", UiArt.Frame, new Color(1f, 1f, 1f, 0.92f));
         tipBox.type = Image.Type.Sliced;
-        UiKit.Anchor(tipBox.rectTransform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(1, 0), new Vector2(-40, 40), new Vector2(560, 96));
+        UiKit.Anchor(tipBox.rectTransform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(1, 0), new Vector2(-40, 40), new Vector2(580, 100));
         tip = UiKit.Txt(tipBox.rectTransform, "Tip", 19, UiKit.TextDim, TextAnchor.MiddleLeft, false);
         UiKit.Stretch(tip.rectTransform, 22);
     }
@@ -137,21 +170,21 @@ public class Menus : MonoBehaviour
     {
         "Vũ khí đạt <color=#C79BFF>cấp 5</color> + đúng nâng cấp phụ sẽ <color=#C79BFF>TIẾN HOÁ</color>. Xem gợi ý dưới mỗi thẻ!",
         "Ao độc ở <color=#9BE36B>Đầm lầy</color> làm bạn chậm và mất máu - quái cũng bị chậm theo.",
-        "Quái <color=#F7D774>tinh anh</color> viền vàng xuất hiện mỗi 2 phút, rơi pin hồi máu và nam châm.",
-        "Mỗi lần lên cấp robot được <color=#6BE38A>hồi đầy máu</color> - đừng ngại lao vào đám đông.",
+        "Quái <color=#F7D774>tinh anh</color> viền vàng rơi pin hồi máu, phế liệu và nam châm.",
+        "Không ưng 3 thẻ? Bấm <color=#F7D774>Đổi thẻ</color> (3 lần mỗi trận) hoặc <color=#F7D774>Bỏ qua</color> để lấy phế liệu.",
         "Chỉ có <color=#C39BFF>4 ô vũ khí</color> và 4 ô nâng cấp phụ. Chọn kỹ!",
-        "Đứng vào <color=#6BE38A>Trạm sửa chữa</color> cạnh mỗi trạm phát sóng để hồi máu. Trạm cạn pin sẽ tự nạp lại.",
-        "<color=#F7D774>Thùng tiếp tế</color> rơi xuống định kỳ - theo mũi tên vàng trên màn hình để nhặt Khiên, Quá tải, Bom EMP...",
+        "<color=#6BE38A>Trạm sửa chữa</color> hồi 35% máu rồi khoá 60 giây - để dành lúc nguy cấp.",
+        "<color=#F7D774>Thùng tiếp tế</color> rơi định kỳ - theo mũi tên vàng để nhặt Khiên, Quá tải, Bom EMP...",
     };
     static readonly string[] TipsEn =
     {
         "A weapon at <color=#C79BFF>Lv 5</color> plus the right upgrade will <color=#C79BFF>EVOLVE</color>. Check the hint under each card!",
         "Toxic pools in the <color=#9BE36B>Marsh</color> slow and hurt you - enemies get slowed too.",
-        "Gold-ringed <color=#F7D774>elites</color> appear every 2 minutes and drop batteries and magnets.",
-        "Every level up <color=#6BE38A>fully heals</color> the robot - don't be afraid to dive in.",
+        "Gold-ringed <color=#F7D774>elites</color> drop batteries, scrap and magnets.",
+        "Don't like the cards? Use <color=#F7D774>Reroll</color> (3 per run) or <color=#F7D774>Skip</color> for scrap.",
         "Only <color=#C39BFF>4 weapon slots</color> and 4 upgrade slots. Choose wisely!",
-        "Stand on a <color=#6BE38A>Repair Station</color> next to each relay tower to heal. Empty stations recharge over time.",
-        "<color=#F7D774>Supply crates</color> drop regularly - follow the yellow arrow for Shields, Overdrive, EMP bombs...",
+        "<color=#6BE38A>Repair Stations</color> heal 35% HP then lock for 60s - save them for emergencies.",
+        "<color=#F7D774>Supply crates</color> drop regularly - follow the yellow arrow for Shields, Overdrive, EMP...",
     };
 
     void StartGame()
@@ -159,6 +192,9 @@ public class Menus : MonoBehaviour
         if (!Run.InMenu) return;
         mainMenu.SetActive(false);
         Run.HoldStart = false;
+        // tính lại chỉ số: có thể vừa mua nâng cấp căn cứ ở menu
+        if (Player.Instance != null) Player.Instance.ResetForRun();
+        Upgrades.Rerolls = Upgrades.RerollsPerRun + BaseUpgrades.BonusRerolls;
         Run.Begin();
     }
 
@@ -172,19 +208,55 @@ public class Menus : MonoBehaviour
     }
 
     // =====================================================================
-    //  HƯỚNG DẪN
+    //  HƯỚNG DẪN - 8 ô minh hoạ
     // =====================================================================
     void BuildHowTo()
     {
-        var dim = UiKit.Img(root, "How To", UiArt.White, new Color(0f, 0f, 0.02f, 0.88f));
-        UiKit.Stretch(dim.rectTransform, 0);
+        var dim = Dim(root, "How To", 0.9f);
         howTo = dim.gameObject;
-        RectTransform box;
-        bool light = UiKit.Panel(dim.rectTransform, "Box", new Vector2(980, 640), true, out box, out howTitle);
-        howBody = UiKit.Txt(box, "Body", 23, light ? UiKit.DarkText : UiKit.TextDim, TextAnchor.UpperLeft, false);
-        UiKit.Anchor(howBody.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -90), new Vector2(860, 420));
-        howBody.lineSpacing = 1.25f;
-        howBack = UiKit.Button(box, "Back", new Vector2(0, -250), new Vector2(300, 66), new Color(1f, 0.84f, 0.5f), CloseHowTo);
+        var box = UiKit.DarkPanel(dim.rectTransform, "Box", new Vector2(0, 10), new Vector2(1260, 800));
+        howTitle = UiKit.Title(box, new Vector2(0, 340), 40, 230);
+
+        // icon minh hoạ cho từng ô (vẽ bằng hình cơ bản)
+        var icons = new IconPart[8][];
+        icons[0] = new[] { new IconPart(3, 0, 34, 28, 22), new IconPart(3, 0, -34, 28, 22, 180), new IconPart(3, 34, 0, 28, 22, -90), new IconPart(3, -34, 0, 28, 22, 90), new IconPart(1, 0, 0, 26, 26) };
+        icons[1] = Upgrades.Get("blaster").icon;
+        icons[2] = new[] { new IconPart(6, 0, 0, 90, 90, 0, false, 0.35f), new IconPart(2, 0, 0, 46, 66), new IconPart(3, 0, 44, 24, 18) };
+        icons[3] = new[] { new IconPart(6, 0, 0, 100, 100, 0, false, 0.4f), new IconPart(4, 0, 0, 80, 80), new IconPart(2, 0, 0, 30, 60), new IconPart(2, 0, 0, 60, 30) };
+        icons[4] = new[] { new IconPart(0, -22, 22, 36, 36), new IconPart(0, 22, 22, 36, 36), new IconPart(0, -22, -22, 36, 36), new IconPart(0, 22, -22, 36, 36, 0, false, 0.4f) };
+        icons[5] = new[] { new IconPart(3, 0, 6, 84, 74), new IconPart(0, 0, 12, 10, 30, 0, true), new IconPart(1, 0, -16, 10, 10, 0, true) };
+        icons[6] = new[] { new IconPart(5, 0, 0, 86, 86), new IconPart(0, 0, 0, 20, 60), new IconPart(0, 0, 0, 60, 20) };
+        icons[7] = new[] { new IconPart(0, 0, -6, 66, 54), new IconPart(0, 0, -6, 66, 10, 0, true), new IconPart(0, 0, -6, 10, 54, 0, true), new IconPart(1, 0, 38, 14, 14) };
+        Color[] tint =
+        {
+            new Color(0.55f, 0.88f, 1f), UiKit.Cream, new Color(0.45f, 0.9f, 1f), UiKit.Purple,
+            new Color(0.78f, 0.6f, 1f), new Color(0.6f, 1f, 0.35f), new Color(0.45f, 1f, 0.6f), new Color(1f, 0.82f, 0.35f)
+        };
+
+        for (int i = 0; i < 8; i++)
+        {
+            int col = i % 4, row = i / 4;
+            Vector2 pos = new Vector2(-445 + col * 297, 145 - row * 285);
+            var tile = UiKit.Img(box, "Tile " + i, UiArt.Frame, new Color(0.85f, 0.9f, 1f, 1f));
+            tile.type = Image.Type.Sliced;
+            UiKit.Center(tile.rectTransform, pos, new Vector2(275, 268));
+            var glow = UiKit.Img(tile.rectTransform, "Glow", Art.Glow, new Color(tint[i].r, tint[i].g, tint[i].b, 0.12f));
+            UiKit.Center(glow.rectTransform, new Vector2(0, 70), new Vector2(190, 190));
+            var ring = UiKit.Img(tile.rectTransform, "Ring", Art.Ring, new Color(tint[i].r, tint[i].g, tint[i].b, 0.75f));
+            UiKit.Center(ring.rectTransform, new Vector2(0, 70), new Vector2(104, 104));
+            var iconBox = UiKit.NewRect(tile.rectTransform, "Icon");
+            UiKit.Center(iconBox, new Vector2(0, 70), new Vector2(66, 66));
+            UiKit.DrawIcon(iconBox, icons[i], 66f, tint[i], UiKit.Ink);
+            howHead[i] = UiKit.Txt(tile.rectTransform, "Head", 22, UiKit.Gold, TextAnchor.MiddleCenter, true);
+            UiKit.Center(howHead[i].rectTransform, new Vector2(0, -6), new Vector2(255, 32));
+            howText[i] = UiKit.Txt(tile.rectTransform, "Text", 17, UiKit.TextDim, TextAnchor.UpperCenter, false);
+            UiKit.Center(howText[i].rectTransform, new Vector2(0, -72), new Vector2(245, 96));
+            howText[i].lineSpacing = 1.05f;
+        }
+
+        howKeys = UiKit.Txt(box, "Keys", 19, UiKit.TextDim, TextAnchor.MiddleCenter, false);
+        UiKit.Center(howKeys.rectTransform, new Vector2(0, -298), new Vector2(1100, 30));
+        howBack = UiKit.DarkButton(box, "Back", new Vector2(0, -352), new Vector2(300, 58), true, CloseHowTo, 24);
         howTo.SetActive(false);
     }
 
@@ -192,69 +264,194 @@ public class Menus : MonoBehaviour
     void CloseHowTo() { howTo.SetActive(false); }
 
     // =====================================================================
+    //  CĂN CỨ - dùng phế liệu mua nâng cấp vĩnh viễn
+    // =====================================================================
+    void BuildBase()
+    {
+        var dim = Dim(root, "Base", 0.9f);
+        basePanel = dim.gameObject;
+        var box = UiKit.DarkPanel(dim.rectTransform, "Box", new Vector2(0, 10), new Vector2(1300, 820));
+        baseTitle = UiKit.Title(box, new Vector2(0, 350), 40, 200);
+        baseSub = UiKit.Txt(box, "Sub", 19, new Color(0.62f, 0.66f, 0.74f), TextAnchor.MiddleCenter, false);
+        UiKit.Center(baseSub.rectTransform, new Vector2(0, 306), new Vector2(1000, 28));
+
+        // kho phế liệu (góc phải trên)
+        var bank = UiKit.Img(box, "Bank", UiArt.Panel, new Color(0.03f, 0.05f, 0.07f));
+        bank.type = Image.Type.Sliced;
+        UiKit.Center(bank.rectTransform, new Vector2(470, 350), new Vector2(240, 50));
+        var bankEdge = UiKit.Img(bank.rectTransform, "Edge", UiArt.FrameThin, new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.6f));
+        bankEdge.type = Image.Type.Sliced;
+        UiKit.Stretch(bankEdge.rectTransform, 0);
+        var bolt = UiKit.Img(bank.rectTransform, "Bolt", Art.Square, new Color(1f, 0.8f, 0.35f));
+        UiKit.Anchor(bolt.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(30, 0), new Vector2(20, 20));
+        bolt.rectTransform.localRotation = Quaternion.Euler(0, 0, 45);
+        var hole = UiKit.Img(bolt.rectTransform, "Hole", Art.Circle, UiKit.Ink);
+        UiKit.Center(hole.rectTransform, Vector2.zero, new Vector2(8, 8));
+        baseBank = UiKit.Txt(bank.rectTransform, "Amount", 24, UiKit.Gold, TextAnchor.MiddleRight, true);
+        UiKit.Stretch(baseBank.rectTransform, 0);
+        baseBank.rectTransform.offsetMax = new Vector2(-18, 0);
+
+        var defs = BaseUpgrades.All;
+        for (int i = 0; i < defs.Count; i++)
+        {
+            var d = defs[i];
+            int col = i % 4, row = i / 4;
+            Vector2 pos = new Vector2(-465 + col * 310, 140 - row * 305);
+            var t = new BaseTile { d = d };
+            t.glow = UiKit.Img(box, "Flash", Art.Glow, new Color(d.color.r, d.color.g, d.color.b, 0f));
+            UiKit.Center(t.glow.rectTransform, pos, new Vector2(420, 460));
+            t.glow.raycastTarget = false;
+            var tile = UiKit.Img(box, d.id, UiArt.Frame, Color.white);
+            tile.type = Image.Type.Sliced;
+            UiKit.Center(tile.rectTransform, pos, new Vector2(290, 290));
+            var ring = UiKit.Img(tile.rectTransform, "Ring", Art.Ring, new Color(d.color.r, d.color.g, d.color.b, 0.75f));
+            UiKit.Center(ring.rectTransform, new Vector2(0, 84), new Vector2(92, 92));
+            var iconBox = UiKit.NewRect(tile.rectTransform, "Icon");
+            UiKit.Center(iconBox, new Vector2(0, 84), new Vector2(58, 58));
+            UiKit.DrawIcon(iconBox, d.icon, 60f, d.color, UiKit.Ink);
+            t.name = UiKit.Txt(tile.rectTransform, "Name", 21, Color.white, TextAnchor.MiddleCenter, true);
+            UiKit.Center(t.name.rectTransform, new Vector2(0, 22), new Vector2(270, 30));
+            t.effect = UiKit.Txt(tile.rectTransform, "Effect", 18, UiKit.TextDim, TextAnchor.MiddleCenter, false);
+            UiKit.Center(t.effect.rectTransform, new Vector2(0, -10), new Vector2(270, 26));
+            t.next = UiKit.Txt(tile.rectTransform, "Next", 16, new Color(0.58f, 0.62f, 0.7f), TextAnchor.MiddleCenter, false);
+            UiKit.Center(t.next.rectTransform, new Vector2(0, -36), new Vector2(270, 24));
+            t.pips = UiKit.NewRect(tile.rectTransform, "Pips");
+            UiKit.Center(t.pips, new Vector2(0, -66), new Vector2(200, 16));
+            var captured = t;
+            t.btn = UiKit.DarkButton(tile.rectTransform, "Buy", new Vector2(0, -106), new Vector2(230, 52), true, () => BuyBase(captured), 19);
+            t.btnGroup = t.btn.transform.parent.parent.gameObject.AddComponent<CanvasGroup>();
+            baseTiles.Add(t);
+        }
+        baseBack = UiKit.DarkButton(box, "Back", new Vector2(0, -360), new Vector2(300, 58), false, CloseBase, 22);
+        basePanel.SetActive(false);
+    }
+
+    void OpenBase() { basePanel.SetActive(true); RefreshBase(); }
+    void CloseBase() { basePanel.SetActive(false); Relabel(); }
+
+    void BuyBase(BaseTile t)
+    {
+        if (!BaseUpgrades.Buy(t.d)) { Sfx.Play(Snd.Block); return; }
+        t.flash = 1f;
+        Sfx.Play(Snd.CardPick);
+        RefreshBase();
+    }
+
+    void RefreshBase()
+    {
+        baseBank.text = Settings.ScrapBank.ToString();
+        foreach (var t in baseTiles)
+        {
+            int lv = BaseUpgrades.Level(t.d.id);
+            int cost = BaseUpgrades.NextCost(t.d);
+            t.name.text = t.d.name();
+            t.effect.text = lv > 0 ? t.d.effect(lv) : Loc.T("Chưa nâng cấp", "Not upgraded");
+            t.next.text = cost >= 0 ? Loc.T("Cấp sau: ", "Next: ") + t.d.effect(lv + 1).Replace("#F7D774", "#B9C0CC") : "";
+            UiKit.Clear(t.pips);
+            for (int k = 0; k < t.d.max; k++)
+            {
+                var pip = UiKit.Img(t.pips, "Pip", Art.Diamond, k < lv ? t.d.color : new Color(0.25f, 0.28f, 0.33f));
+                UiKit.Center(pip.rectTransform, new Vector2((k - (t.d.max - 1) * 0.5f) * 22f, 0), new Vector2(14, 14));
+            }
+            bool max = cost < 0;
+            bool afford = !max && Settings.ScrapBank >= cost;
+            t.btn.text = max ? Loc.T("TỐI ĐA", "MAXED") : Loc.T("NÂNG CẤP  •  ", "UPGRADE  •  ") + cost;
+            t.btnGroup.alpha = afford ? 1f : 0.45f;
+            t.btnGroup.interactable = afford;
+        }
+    }
+
+    // =====================================================================
     //  CÀI ĐẶT / TẠM DỪNG
     // =====================================================================
     void BuildSettings()
     {
-        var dim = UiKit.Img(root, "Settings", UiArt.White, new Color(0f, 0f, 0.02f, 0.88f));
-        UiKit.Stretch(dim.rectTransform, 0);
+        var dim = Dim(root, "Settings", 0.88f);
         settings = dim.gameObject;
-        RectTransform box;
-        settingsLight = UiKit.Panel(dim.rectTransform, "Box", new Vector2(820, 700), true, out box, out setTitle);
-        Color lc = settingsLight ? UiKit.DarkText : UiKit.TextDim;
+        var box = UiKit.DarkPanel(dim.rectTransform, "Box", Vector2.zero, new Vector2(860, 740));
+        setTitle = UiKit.Title(box, new Vector2(0, 318), 40, 190);
+        setSub = UiKit.Txt(box, "Sub", 19, new Color(0.62f, 0.66f, 0.74f), TextAnchor.MiddleCenter, false);
+        UiKit.Center(setSub.rectTransform, new Vector2(0, 274), new Vector2(700, 28));
 
-        float y = 200f;
-        lblLang = Label(box, y, lc);
-        btnVi = UiKit.Button(box, "VI", new Vector2(95, y), new Vector2(200, 56), Color.white, () => Loc.Set(Lang.VI), 22);
-        btnEn = UiKit.Button(box, "EN", new Vector2(305, y), new Vector2(200, 56), Color.white, () => Loc.Set(Lang.EN), 22);
+        const float L = -360f, W = 720f;
+        Color lc = UiKit.Cream;
 
-        y -= 82f;
-        lblMaster = Label(box, y, lc);
-        sMaster = UiKit.Slider(box, new Vector2(170, y), 340, Settings.Master, v => { Settings.Master = v; RefreshValues(); });
-        valMaster = Value(box, y, lc);
-        y -= 72f;
-        lblSfx = Label(box, y, lc);
-        sSfx = UiKit.Slider(box, new Vector2(170, y), 340, Settings.Sfx, v => { Settings.Sfx = v; RefreshValues(); });
-        valSfx = Value(box, y, lc);
-        y -= 72f;
-        lblMusic = Label(box, y, lc);
-        sMusic = UiKit.Slider(box, new Vector2(170, y), 340, Settings.Music, v => { Settings.Music = v; RefreshValues(); });
-        valMusic = Value(box, y, lc);
+        secAudio = UiKit.Section(box, new Vector2(L, 225), W);
+        lblMaster = Row(box, 178, lc); sMaster = UiKit.DarkSlider(box, new Vector2(120, 178), 330, Settings.Master, v => { Settings.Master = v; RefreshValues(); }); valMaster = Val(box, 178);
+        lblSfx = Row(box, 128, lc); sSfx = UiKit.DarkSlider(box, new Vector2(120, 128), 330, Settings.Sfx, v => { Settings.Sfx = v; RefreshValues(); }); valSfx = Val(box, 128);
+        lblMusic = Row(box, 78, lc); sMusic = UiKit.DarkSlider(box, new Vector2(120, 78), 330, Settings.Music, v => { Settings.Music = v; RefreshValues(); }); valMusic = Val(box, 78);
 
-        y -= 82f;
-        lblDmg = Label(box, y, lc);
-        btnDmg = UiKit.Button(box, "DmgNum", new Vector2(200, y), new Vector2(200, 56), Color.white, () => { Settings.DamageNumbers = !Settings.DamageNumbers; RefreshValues(); }, 22);
-        y -= 72f;
-        lblShake = Label(box, y, lc);
-        btnShake = UiKit.Button(box, "Shake", new Vector2(200, y), new Vector2(200, 56), Color.white, () => { Settings.Shake = !Settings.Shake; RefreshValues(); }, 22);
+        secDisplay = UiKit.Section(box, new Vector2(L, 18), W);
+        lblDmg = Row(box, -30, lc); swDmg = UiKit.Switch(box, new Vector2(0, -30), Settings.DamageNumbers, v => { Settings.DamageNumbers = v; RefreshValues(); }); stDmg = State(box, -30);
+        lblShake = Row(box, -80, lc); swShake = UiKit.Switch(box, new Vector2(0, -80), Settings.Shake, v => { Settings.Shake = v; RefreshValues(); }); stShake = State(box, -80);
 
-        // nút cuối bảng: trong trận (Tiếp tục / Chơi lại / Menu) hoặc ở menu (Quay lại)
+        secLang = UiKit.Section(box, new Vector2(L, -140), W);
+        // chọn ngôn ngữ dạng 2 nửa liền nhau
+        var segRoot = UiKit.NewRect(box, "Language");
+        UiKit.Center(segRoot, new Vector2(120, -190), new Vector2(420, 54));
+        var segBg = UiKit.Img(segRoot, "Back", UiArt.Panel, new Color(0.03f, 0.05f, 0.07f));
+        segBg.type = Image.Type.Sliced;
+        UiKit.Stretch(segBg.rectTransform, 0);
+        var segEdge = UiKit.Img(segRoot, "Edge", UiArt.FrameThin, new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.5f));
+        segEdge.type = Image.Type.Sliced;
+        UiKit.Stretch(segEdge.rectTransform, 0);
+        segEdge.raycastTarget = false;
+        segVi = Seg(segRoot, -1, () => Loc.Set(Lang.VI), out btnVi);
+        segEn = Seg(segRoot, 1, () => Loc.Set(Lang.EN), out btnEn);
+        var langLbl = Row(box, -190, lc);
+        langLbl.text = "";
+        lblLangRow = langLbl;
+
+        // nút cuối bảng
         var pr = UiKit.NewRect(box, "Pause Buttons");
-        UiKit.Center(pr, new Vector2(0, -280), new Vector2(760, 80));
+        UiKit.Center(pr, new Vector2(0, -292), new Vector2(780, 80));
         pauseRow = pr.gameObject;
-        btnResume = UiKit.Button(pr, "Resume", new Vector2(-250, 0), new Vector2(236, 68), new Color(1f, 0.84f, 0.5f), Resume, 23);
-        btnRestart = UiKit.Button(pr, "Restart", new Vector2(0, 0), new Vector2(236, 68), Color.white, () => { Settings.Save(); Run.WantRestart = true; }, 23);
-        btnMenu = UiKit.Button(pr, "Menu", new Vector2(250, 0), new Vector2(236, 68), Color.white, GoMenu, 23);
+        btnResume = UiKit.DarkButton(pr, "Resume", new Vector2(-255, 0), new Vector2(240, 64), true, Resume, 22);
+        btnRestart = UiKit.DarkButton(pr, "Restart", new Vector2(0, 0), new Vector2(240, 64), false, () => { Settings.Save(); Run.WantRestart = true; }, 22);
+        btnMenu = UiKit.DarkButton(pr, "Menu", new Vector2(255, 0), new Vector2(240, 64), false, GoMenu, 22);
         var br = UiKit.NewRect(box, "Back Buttons");
-        UiKit.Center(br, new Vector2(0, -280), new Vector2(760, 80));
+        UiKit.Center(br, new Vector2(0, -292), new Vector2(780, 80));
         backRow = br.gameObject;
-        btnBack = UiKit.Button(br, "Back", Vector2.zero, new Vector2(300, 68), new Color(1f, 0.84f, 0.5f), CloseSettings, 23);
+        btnBack = UiKit.DarkButton(br, "Back", Vector2.zero, new Vector2(300, 64), true, CloseSettings, 22);
 
         settings.SetActive(false);
     }
 
-    Text Label(RectTransform box, float y, Color c)
+    Text lblLangRow;
+
+    static Text Row(RectTransform box, float y, Color c)
     {
-        var t = UiKit.Txt(box, "Label", 24, c, TextAnchor.MiddleLeft, true);
-        UiKit.Center(t.rectTransform, new Vector2(-225, y), new Vector2(300, 50));
+        var t = UiKit.Txt(box, "Label", 22, c, TextAnchor.MiddleLeft, false);
+        UiKit.Anchor(t.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 0.5f), new Vector2(-340, y), new Vector2(300, 40));
         return t;
     }
 
-    Text Value(RectTransform box, float y, Color c)
+    static Text Val(RectTransform box, float y)
     {
-        var t = UiKit.Txt(box, "Value", 21, c, TextAnchor.MiddleRight, true);
-        UiKit.Center(t.rectTransform, new Vector2(360, y), new Vector2(80, 40));
+        var t = UiKit.Txt(box, "Value", 20, UiKit.Gold, TextAnchor.MiddleRight, true);
+        UiKit.Center(t.rectTransform, new Vector2(340, y), new Vector2(80, 36));
         return t;
+    }
+
+    static Text State(RectTransform box, float y)
+    {
+        var t = UiKit.Txt(box, "State", 19, UiKit.TextDim, TextAnchor.MiddleLeft, true);
+        UiKit.Anchor(t.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 0.5f), new Vector2(60, y), new Vector2(160, 36));
+        return t;
+    }
+
+    static Image Seg(RectTransform parent, int side, System.Action onClick, out Text label)
+    {
+        var img = UiKit.Img(parent, side < 0 ? "VI" : "EN", UiArt.GoldButton, Color.white);
+        img.type = Image.Type.Sliced;
+        UiKit.Anchor(img.rectTransform, new Vector2(side < 0 ? 0f : 0.5f, 0f), new Vector2(side < 0 ? 0.5f : 1f, 1f), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+        img.rectTransform.offsetMin = new Vector2(4, 4); img.rectTransform.offsetMax = new Vector2(-4, -4);
+        var b = img.gameObject.AddComponent<Button>();
+        b.transition = Selectable.Transition.None;
+        b.onClick.AddListener(() => { Sfx.Play(Snd.Click); onClick(); });
+        label = UiKit.Txt(img.rectTransform, "Text", 21, UiKit.Ink, TextAnchor.MiddleCenter, true);
+        UiKit.Stretch(label.rectTransform, 0);
+        return img;
     }
 
     void OpenSettings(bool fromMenu)
@@ -265,6 +462,8 @@ public class Menus : MonoBehaviour
         sMaster.SetValueWithoutNotify(Settings.Master);
         sSfx.SetValueWithoutNotify(Settings.Sfx);
         sMusic.SetValueWithoutNotify(Settings.Music);
+        swDmg.Set(Settings.DamageNumbers, true);
+        swShake.Set(Settings.Shake, true);
         settings.SetActive(true);
         Relabel();
     }
@@ -300,116 +499,133 @@ public class Menus : MonoBehaviour
         valMaster.text = Mathf.RoundToInt(Settings.Master * 100f) + "%";
         valSfx.text = Mathf.RoundToInt(Settings.Sfx * 100f) + "%";
         valMusic.text = Mathf.RoundToInt(Settings.Music * 100f) + "%";
-        btnDmg.text = Settings.DamageNumbers ? Loc.T("BẬT", "ON") : Loc.T("TẮT", "OFF");
-        btnShake.text = Settings.Shake ? Loc.T("BẬT", "ON") : Loc.T("TẮT", "OFF");
-        SetOn(btnDmg, Settings.DamageNumbers);
-        SetOn(btnShake, Settings.Shake);
-        SetOn(btnVi, Loc.Current == Lang.VI);
-        SetOn(btnEn, Loc.Current == Lang.EN);
-    }
-
-    // Nút đang chọn: vàng; không chọn: xám
-    static void SetOn(Text label, bool on)
-    {
-        var img = label.transform.parent.GetComponent<Image>();
-        var hover = img.GetComponent<UiHover>();
-        Color c = on ? new Color(1f, 0.84f, 0.5f) : new Color(0.78f, 0.8f, 0.85f);
-        img.color = c;
-        if (hover != null) { hover.normal = c; hover.hover = Color.Lerp(c, Color.white, 0.35f); }
+        stDmg.text = Settings.DamageNumbers ? Loc.T("BẬT", "ON") : Loc.T("TẮT", "OFF");
+        stShake.text = Settings.Shake ? Loc.T("BẬT", "ON") : Loc.T("TẮT", "OFF");
+        stDmg.color = Settings.DamageNumbers ? UiKit.Gold : UiKit.TextDim;
+        stShake.color = Settings.Shake ? UiKit.Gold : UiKit.TextDim;
+        bool vi = Loc.Current == Lang.VI;
+        segVi.color = vi ? Color.white : new Color(1f, 1f, 1f, 0f);
+        segEn.color = vi ? new Color(1f, 1f, 1f, 0f) : Color.white;
+        btnVi.color = vi ? UiKit.Ink : UiKit.TextDim;
+        btnEn.color = vi ? UiKit.TextDim : UiKit.Ink;
     }
 
     // =====================================================================
-    //  MÀN THUA
+    //  MÀN THUA - "TÍN HIỆU ĐÃ MẤT"
     // =====================================================================
+    static readonly Color Term = new Color(0.55f, 1f, 0.72f);       // màu chữ terminal
+
     void BuildGameOver()
     {
         var g = UiKit.NewRect(root, "Game Over");
         UiKit.Stretch(g, 0);
         gameOver = g.gameObject;
-        var dim = UiKit.Img(g, "Dim", UiArt.White, new Color(0.03f, 0.01f, 0.02f, 0.78f));
+        var dim = UiKit.Img(g, "Dim", UiArt.White, new Color(0.02f, 0.01f, 0.02f, 0.86f));
         UiKit.Stretch(dim.rectTransform, 0);
-        var vig = UiKit.Img(g, "Vignette", UiArt.Vignette, new Color(0.45f, 0.02f, 0.05f, 0.8f));
+        var vig = UiKit.Img(g, "Red Vignette", UiArt.Vignette, new Color(0.55f, 0.03f, 0.06f, 0.5f));
         UiKit.Stretch(vig.rectTransform, 0);
         vig.raycastTarget = false;
+        var scan = UiKit.Img(g, "Scanlines", UiArt.Scanlines, new Color(0f, 0f, 0f, 0.18f));
+        scan.type = Image.Type.Tiled;
+        scan.pixelsPerUnitMultiplier = 0.5f;
+        UiKit.Stretch(scan.rectTransform, 0);
+        scan.raycastTarget = false;
 
-        overHeadline = UiKit.Txt(g, "Headline", 78, new Color(1f, 0.38f, 0.35f), TextAnchor.MiddleCenter, true);
-        overHeadRt = overHeadline.rectTransform;
-        UiKit.Center(overHeadRt, new Vector2(0, 395), new Vector2(1400, 100));
-        var ol = overHeadline.gameObject.AddComponent<Outline>();
-        ol.effectColor = new Color(0.2f, 0f, 0f, 0.9f);
-        ol.effectDistance = new Vector2(3, -3);
-        overFlavor = UiKit.Txt(g, "Flavor", 24, UiKit.TextDim, TextAnchor.MiddleCenter, false);
-        UiKit.Center(overFlavor.rectTransform, new Vector2(0, 328), new Vector2(1200, 40));
-
-        RectTransform box;
-        overLight = UiKit.Panel(g, "Report", new Vector2(1160, 520), false, out box, out overTab);
-        box.anchoredPosition = new Vector2(0, 10);
-        Color tc = overLight ? UiKit.DarkText : UiKit.TextDim;
-
-        // 4 ô thống kê
-        Vector2[] pos = { new Vector2(-405, 95), new Vector2(-145, 95), new Vector2(-405, -85), new Vector2(-145, -85) };
-        Color[] accent = { new Color(0.3f, 0.7f, 1f), new Color(0.95f, 0.7f, 0.25f), new Color(0.95f, 0.35f, 0.35f), new Color(0.95f, 0.8f, 0.3f) };
-        for (int i = 0; i < 4; i++)
+        // sọc cảnh báo trên / dưới
+        for (int s = -1; s <= 1; s += 2)
         {
-            bool kenney = skin != null && skin.uiSlot != null;
-            var tile = UiKit.Img(box, "Tile " + i, UiKit.Sk(kenney ? skin.uiSlot : null, UiArt.Frame), kenney ? new Color(0.88f, 0.9f, 0.94f) : Color.white);
-            UiKit.Slice(tile, kenney ? 1f : 1f);
-            if (!kenney) tile.type = Image.Type.Sliced;
-            UiKit.Center(tile.rectTransform, pos[i], new Vector2(240, 160));
-            var bar = UiKit.Img(tile.rectTransform, "Accent", UiArt.White, accent[i]);
-            UiKit.Anchor(bar.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -12), new Vector2(-40, 5));
-            tileLabel[i] = UiKit.Txt(tile.rectTransform, "Label", 19, kenney ? UiKit.DarkText : UiKit.TextDim, TextAnchor.UpperCenter, true);
-            UiKit.Anchor(tileLabel[i].rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -26), new Vector2(220, 30));
-            tileValue[i] = UiKit.Txt(tile.rectTransform, "Value", 48, kenney ? new Color(0.1f, 0.12f, 0.18f) : Color.white, TextAnchor.MiddleCenter, true);
-            UiKit.Anchor(tileValue[i].rectTransform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 22), new Vector2(230, 70));
+            var st = UiKit.Img(g, "Stripes", UiArt.Stripes, new Color(1f, 1f, 1f, 0.85f));
+            st.type = Image.Type.Tiled;
+            st.pixelsPerUnitMultiplier = 0.6f;
+            UiKit.Anchor(st.rectTransform, new Vector2(0, s > 0 ? 1 : 0), new Vector2(1, s > 0 ? 1 : 0), new Vector2(0.5f, s > 0 ? 1 : 0), Vector2.zero, new Vector2(0, 22));
+            st.raycastTarget = false;
         }
 
-        overForm = UiKit.Txt(box, "Form", 22, tc, TextAnchor.MiddleCenter, false);
-        UiKit.Center(overForm.rectTransform, new Vector2(-275, -205), new Vector2(520, 36));
+        // tiêu đề nhiễu sóng (2 lớp màu lệch nhau)
+        goTitleRt = UiKit.NewRect(g, "Title");
+        UiKit.Center(goTitleRt, new Vector2(0, 380), new Vector2(1500, 110));
+        goTitleC = UiKit.Txt(goTitleRt, "Cyan", 84, new Color(0.2f, 0.9f, 1f, 0.6f), TextAnchor.MiddleCenter, true);
+        UiKit.Stretch(goTitleC.rectTransform, 0);
+        goTitleR = UiKit.Txt(goTitleRt, "Red", 84, new Color(1f, 0.1f, 0.2f, 0.6f), TextAnchor.MiddleCenter, true);
+        UiKit.Stretch(goTitleR.rectTransform, 0);
+        goTitle = UiKit.Txt(goTitleRt, "Main", 84, new Color(1f, 0.92f, 0.9f), TextAnchor.MiddleCenter, true);
+        UiKit.Stretch(goTitle.rectTransform, 0);
+        goSub = UiKit.Txt(g, "Sub", 22, new Color(0.85f, 0.75f, 0.75f), TextAnchor.MiddleCenter, false);
+        UiKit.Center(goSub.rectTransform, new Vector2(0, 310), new Vector2(1400, 34));
 
-        // Trang bị đã dùng
-        var divider = UiKit.Img(box, "Divider", UiArt.White, new Color(0.5f, 0.52f, 0.58f, 0.4f));
-        UiKit.Center(divider.rectTransform, new Vector2(20, -10), new Vector2(2, 400));
-        overLoadoutTitle = UiKit.Txt(box, "Loadout Title", 24, tc, TextAnchor.MiddleLeft, true);
-        UiKit.Center(overLoadoutTitle.rectTransform, new Vector2(300, 165), new Vector2(480, 40));
-        loadout = UiKit.NewRect(box, "Loadout");
-        UiKit.Center(loadout, new Vector2(300, -40), new Vector2(480, 360));
+        // ---- Nhật ký hộp đen (bên trái) ----
+        var term = UiKit.Img(g, "Terminal", UiArt.Panel, new Color(0.01f, 0.03f, 0.03f, 0.94f));
+        term.type = Image.Type.Sliced;
+        UiKit.Center(term.rectTransform, new Vector2(-250, 70), new Vector2(820, 360));
+        var tEdge = UiKit.Img(term.rectTransform, "Edge", UiArt.FrameThin, new Color(Term.r, Term.g, Term.b, 0.55f));
+        tEdge.type = Image.Type.Sliced;
+        UiKit.Stretch(tEdge.rectTransform, 0);
+        var tScan = UiKit.Img(term.rectTransform, "Scan", UiArt.Scanlines, new Color(Term.r, Term.g, Term.b, 0.05f));
+        tScan.type = Image.Type.Tiled;
+        tScan.pixelsPerUnitMultiplier = 0.5f;
+        UiKit.Stretch(tScan.rectTransform, 4);
+        var headBar = UiKit.Img(term.rectTransform, "Head Bar", UiArt.White, new Color(Term.r, Term.g, Term.b, 0.12f));
+        UiKit.Anchor(headBar.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -6), new Vector2(-12, 40));
+        goLogHead = UiKit.Txt(term.rectTransform, "Head", 18, Term, TextAnchor.MiddleLeft, true);
+        UiKit.Anchor(goLogHead.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -6), new Vector2(-48, 40));
+        for (int i = 0; i < 5; i++)
+        {
+            float y = -74 - i * 54;
+            logLabel[i] = UiKit.Txt(term.rectTransform, "Label", 22, new Color(Term.r, Term.g, Term.b, 0.75f), TextAnchor.MiddleLeft, false);
+            UiKit.Anchor(logLabel[i].rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 0.5f), new Vector2(34, y), new Vector2(520, 40));
+            logValue[i] = UiKit.Txt(term.rectTransform, "Value", 30, Term, TextAnchor.MiddleRight, true);
+            UiKit.Anchor(logValue[i].rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 0.5f), new Vector2(-34, y), new Vector2(260, 44));
+            var dots = UiKit.Img(term.rectTransform, "Leader", UiArt.White, new Color(Term.r, Term.g, Term.b, 0.12f));
+            UiKit.Anchor(dots.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 0.5f), new Vector2(0, y - 20), new Vector2(-68, 1));
+        }
+        goCursor = UiKit.Txt(term.rectTransform, "Cursor", 26, Term, TextAnchor.MiddleLeft, true, true);
+        UiKit.Anchor(goCursor.rectTransform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0), new Vector2(30, 6), new Vector2(40, 34));
+        goCursor.text = "_";
 
-        // Huy hiệu kỷ lục
-        var rec = UiKit.Img(g, "Record", UiArt.Frame, new Color(1f, 0.9f, 0.6f));
-        rec.type = Image.Type.Sliced;
-        recordRt = rec.rectTransform;
-        UiKit.Center(recordRt, new Vector2(470, 300), new Vector2(300, 64));
-        overRecord = UiKit.Txt(recordRt, "Text", 26, new Color(1f, 0.85f, 0.4f), TextAnchor.MiddleCenter, true);
-        UiKit.Stretch(overRecord.rectTransform, 0);
+        // ---- Con dấu đánh giá (bên phải) ----
+        goGradeLabel = UiKit.Txt(g, "Grade Label", 22, UiKit.Gold, TextAnchor.MiddleCenter, true);
+        UiKit.Center(goGradeLabel.rectTransform, new Vector2(470, 225), new Vector2(360, 34));
+        goStamp = UiKit.NewRect(g, "Stamp");
+        UiKit.Center(goStamp, new Vector2(470, 60), new Vector2(270, 270));
+        goStampRing = UiKit.Img(goStamp, "Ring", Art.Ring, Color.white);
+        UiKit.Stretch(goStampRing.rectTransform, 0);
+        goStampInner = UiKit.Img(goStamp, "Inner", Art.ThinRing, Color.white);
+        UiKit.Stretch(goStampInner.rectTransform, 30);
+        goGrade = UiKit.Txt(goStamp, "Letter", 150, Color.white, TextAnchor.MiddleCenter, true, true);
+        goGrade.font = UiKit.FontVi;      // font Kenney vẽ chữ D như ô vuông -> dùng font thường cho dễ đọc
+        UiKit.Stretch(goGrade.rectTransform, 0);
+        goGrade.horizontalOverflow = HorizontalWrapMode.Overflow;
+        goGrade.verticalOverflow = VerticalWrapMode.Overflow;
+        goRecord = UiKit.Txt(g, "Record", 22, UiKit.Cream, TextAnchor.MiddleCenter, true);
+        UiKit.Center(goRecord.rectTransform, new Vector2(470, -110), new Vector2(420, 34));
 
-        btnAgain = UiKit.Button(g, "Again", new Vector2(-180, -330), new Vector2(330, 78), new Color(1f, 0.84f, 0.5f), () => Run.WantRestart = true, 26);
-        btnOverMenu = UiKit.Button(g, "Menu", new Vector2(180, -330), new Vector2(330, 78), Color.white, GoMenu, 26);
+        // ---- Trang bị cuối trận ----
+        goLoadoutTitle = UiKit.Section(g, new Vector2(-660, -160), 1320);
+        goLoadout = UiKit.NewRect(g, "Loadout");
+        UiKit.Center(goLoadout, new Vector2(0, -260), new Vector2(1320, 160));
+
+        btnAgain = UiKit.DarkButton(g, "Again", new Vector2(-190, -420), new Vector2(340, 74), true, () => Run.WantRestart = true, 24);
+        btnOverMenu = UiKit.DarkButton(g, "Menu", new Vector2(190, -420), new Vector2(340, 74), false, GoMenu, 24);
 
         gameOver.SetActive(false);
     }
-
-    static readonly string[] FlavorVi =
-    {
-        "Hành tinh gỉ sét lại nuốt thêm một cỗ máy...",
-        "Linh kiện của bạn sẽ được bầy quái mang về hang.",
-        "Lần sau hãy tiến hoá sớm hơn!",
-        "Căn cứ vẫn đang chờ phế liệu của bạn.",
-    };
-    static readonly string[] FlavorEn =
-    {
-        "The rust planet claims another machine...",
-        "The swarm will drag your parts back to their nests.",
-        "Next time, evolve sooner!",
-        "The base is still waiting for your scrap.",
-    };
-    int flavorIndex;
 
     void OnEnd()
     {
         reward = Run.Reward;
         newRecord = Settings.RecordRun(Run.Clock, Run.Kills, reward);
-        flavorIndex = Random.Range(0, FlavorVi.Length);
+        deathBiome = Player.Instance != null ? Player.Instance.CurrentBiome : Biome.CrashSite;
+        evolvedCount = 0;
+        foreach (var id in Upgrades.Owned) if (Upgrades.IsEvolved(id)) evolvedCount++;
+
+        // Đánh giá trận: thời gian + quái hạ + cấp + tiến hoá
+        float score = Run.Clock / 60f * 8f + Run.Kills / 40f + Run.Level * 1.5f + evolvedCount * 6f;
+        if (score >= 100f) { grade = "S"; gradeColor = new Color(1f, 0.8f, 0.3f); }
+        else if (score >= 70f) { grade = "A"; gradeColor = new Color(0.75f, 0.55f, 1f); }
+        else if (score >= 45f) { grade = "B"; gradeColor = new Color(0.45f, 0.85f, 1f); }
+        else if (score >= 25f) { grade = "C"; gradeColor = new Color(0.5f, 1f, 0.6f); }
+        else { grade = "D"; gradeColor = new Color(0.75f, 0.75f, 0.8f); }
+
         settings.SetActive(false);
         Run.Paused = false;
         overT = 0f;
@@ -421,77 +637,143 @@ public class Menus : MonoBehaviour
 
     void FillOver()
     {
-        overHeadline.text = Loc.T("ROBOT ĐÃ GỤC NGÃ", "ROBOT DESTROYED");
-        overFlavor.text = Loc.Current == Lang.VI ? FlavorVi[flavorIndex] : FlavorEn[flavorIndex];
-        overTab.text = Loc.T("BÁO CÁO TRẬN ĐẤU", "MISSION REPORT");
-        tileLabel[0].text = Loc.T("THỜI GIAN SỐNG", "TIME SURVIVED");
-        tileLabel[1].text = Loc.T("CẤP ĐẠT ĐƯỢC", "LEVEL REACHED");
-        tileLabel[2].text = Loc.T("QUÁI ĐÃ HẠ", "ENEMIES DOWN");
-        tileLabel[3].text = Loc.T("PHẾ LIỆU", "SCRAP EARNED");
+        goTitle.text = goTitleR.text = goTitleC.text = Loc.T("TÍN HIỆU ĐÃ MẤT", "SIGNAL LOST");
         var pl = Player.Instance;
         string tier = Upgrades.TierName(Upgrades.Tier);
-        overForm.text = Loc.T("Hình dạng cuối: ", "Final form: ") + "<b>" + (pl != null ? pl.BaseName : "R-01") + (tier != "" ? " • " + tier : "") + "</b>";
-        overLoadoutTitle.text = Loc.T("TRANG BỊ", "LOADOUT");
-        overRecord.text = Loc.T("KỶ LỤC MỚI!", "NEW RECORD!");
-        recordRt.gameObject.SetActive(newRecord);
-        btnAgain.text = Loc.T("CHƠI LẠI  (R)", "PLAY AGAIN  (R)");
-        btnOverMenu.text = Loc.T("MENU CHÍNH  (ESC)", "MAIN MENU  (ESC)");
+        string who = (pl != null ? pl.BaseName : "R-01") + (tier != "" ? " • " + tier : "");
+        goSub.text = Loc.T(who + " ngừng hoạt động tại <b>" + World.BiomeNameLocalized(deathBiome) + "</b> sau <b>" + Settings.FormatTime(Run.Clock) + "</b>",
+                           who + " went offline in the <b>" + World.BiomeNameLocalized(deathBiome) + "</b> after <b>" + Settings.FormatTime(Run.Clock) + "</b>");
+        goLogHead.text = Loc.T(">  NHẬT KÝ HỘP ĐEN  //  " + (pl != null ? pl.BaseName : "R-01"), ">  BLACK BOX LOG  //  " + (pl != null ? pl.BaseName : "R-01"));
+        logLabel[0].text = Loc.T("> Thời gian hoạt động", "> Uptime");
+        logLabel[1].text = Loc.T("> Cấp độ đạt được", "> Level reached");
+        logLabel[2].text = Loc.T("> Quái tiêu diệt", "> Enemies destroyed");
+        logLabel[3].text = Loc.T("> Phế liệu thu hồi", "> Scrap recovered");
+        logLabel[4].text = Loc.T("> Vũ khí tiến hoá", "> Weapons evolved");
+        goGradeLabel.text = Loc.T("ĐÁNH GIÁ", "RATING");
+        goGrade.text = grade;
+        goRecord.text = newRecord
+            ? Loc.T("<color=#FFD45A>★ KỶ LỤC MỚI ★</color>", "<color=#FFD45A>★ NEW RECORD ★</color>")
+            : Loc.T("Kỷ lục: ", "Best: ") + Settings.FormatTime(Settings.BestTime);
+        goLoadoutTitle.text = Loc.T("TRANG BỊ CUỐI TRẬN", "FINAL LOADOUT");
+        btnAgain.text = Loc.T("CHIẾN TIẾP  (R)", "DEPLOY AGAIN  (R)");
+        btnOverMenu.text = Loc.T("VỀ CĂN CỨ  (ESC)", "RETURN TO BASE  (ESC)");
+        BuildLoadoutCards();
+    }
 
-        // danh sách trang bị
-        UiKit.Clear(loadout);
-        int i = 0;
-        Color tc = overLight ? UiKit.DarkText : UiKit.TextDim;
-        foreach (var id in Upgrades.Owned)
+    // Thẻ nhỏ cho từng món trang bị (cùng kiểu thẻ nâng cấp)
+    void BuildLoadoutCards()
+    {
+        UiKit.Clear(goLoadout);
+        var ids = new List<string>(Upgrades.Owned);
+        int n = ids.Count;
+        float w = 140f, gap = 14f;
+        float start = -(n - 1) * (w + gap) * 0.5f;
+        for (int i = 0; i < n; i++)
         {
-            var d = Upgrades.Get(id);
+            var d = Upgrades.Get(ids[i]);
             if (d == null) continue;
-            bool evo = Upgrades.IsEvolved(id);
-            int col = i % 2, row = i / 2;
-            var item = UiKit.NewRect(loadout, id);
-            UiKit.Anchor(item, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(col * 245f, -row * 66f), new Vector2(240, 60));
-            bool kenney = skin != null && skin.uiSlot != null;
-            var box = UiKit.Img(item, "Icon Box", UiKit.Sk(kenney ? skin.uiSlot : null, UiArt.Frame), evo ? new Color(0.5f, 0.32f, 0.7f) : new Color(0.32f, 0.36f, 0.44f));
-            UiKit.Slice(box, kenney ? 2f : 1f);
-            if (!kenney) box.type = Image.Type.Sliced;
-            UiKit.Anchor(box.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), Vector2.zero, new Vector2(54, 54));
-            var icon = UiKit.NewRect(box.rectTransform, "Icon");
-            UiKit.Center(icon, Vector2.zero, new Vector2(36, 36));
-            UiKit.DrawIcon(icon, d.icon, 36f, evo ? new Color(1f, 0.85f, 1f) : UiKit.Cream, UiKit.Ink);
-            var name = UiKit.Txt(item, "Name", 18, tc, TextAnchor.MiddleLeft, true);
-            UiKit.Anchor(name.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(64, 9), new Vector2(176, 28));
+            bool evo = Upgrades.IsEvolved(d.id);
+            var card = UiKit.NewRect(goLoadout, d.id);
+            UiKit.Center(card, new Vector2(start + i * (w + gap), 0), new Vector2(w, 160));
+            card.gameObject.AddComponent<CanvasGroup>().alpha = 0f;
+            if (evo)
+            {
+                var glow = UiKit.Img(card, "Glow", Art.Glow, new Color(0.75f, 0.45f, 1f, 0.45f));
+                UiKit.Center(glow.rectTransform, Vector2.zero, new Vector2(230, 260));
+            }
+            var frame = UiKit.Img(card, "Frame", UiArt.Frame, evo ? new Color(0.85f, 0.65f, 1f) : Color.white);
+            frame.type = Image.Type.Sliced;
+            UiKit.Stretch(frame.rectTransform, 0);
+            var ring = UiKit.Img(card, "Ring", Art.Ring, evo ? new Color(0.8f, 0.55f, 1f, 0.9f) : new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.6f));
+            UiKit.Center(ring.rectTransform, new Vector2(0, 32), new Vector2(76, 76));
+            var icon = UiKit.NewRect(card, "Icon");
+            UiKit.Center(icon, new Vector2(0, 32), new Vector2(48, 48));
+            UiKit.DrawIcon(icon, d.icon, 48f, evo ? new Color(1f, 0.85f, 1f) : d.kind == UpKind.Weapon ? UiKit.Cream : new Color(0.75f, 0.88f, 1f), UiKit.Ink);
+            var name = UiKit.Txt(card, "Name", 15, evo ? new Color(1f, 0.85f, 1f) : Color.white, TextAnchor.MiddleCenter, true);
+            UiKit.Center(name.rectTransform, new Vector2(0, -28), new Vector2(w - 14, 40));
             name.text = evo && d.evoName != null ? d.evoName() : d.name();
-            name.horizontalOverflow = HorizontalWrapMode.Overflow;
-            var lv = UiKit.Txt(item, "Lv", 16, evo ? new Color(0.6f, 0.35f, 0.85f) : new Color(0.75f, 0.55f, 0.2f), TextAnchor.MiddleLeft, true);
-            UiKit.Anchor(lv.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(64, -14), new Vector2(176, 24));
-            lv.text = evo ? Loc.T("TIẾN HOÁ", "EVOLVED") : Loc.T("Cấp ", "Lv ") + Upgrades.Level(id) + (Upgrades.Level(id) >= d.maxLevel ? " (MAX)" : "");
-            i++;
+            name.lineSpacing = 0.9f;
+            // chấm cấp độ
+            int lv = Mathf.Min(Upgrades.Level(d.id), d.maxLevel);
+            if (evo)
+            {
+                var tag = UiKit.Txt(card, "Evo", 14, UiKit.Purple, TextAnchor.MiddleCenter, true);
+                UiKit.Center(tag.rectTransform, new Vector2(0, -60), new Vector2(w, 22));
+                tag.text = Loc.T("TIẾN HOÁ", "EVOLVED");
+            }
+            else
+            {
+                for (int k = 0; k < d.maxLevel; k++)
+                {
+                    var pip = UiKit.Img(card, "Pip", Art.Diamond, k < lv ? UiKit.Gold : new Color(0.3f, 0.32f, 0.38f));
+                    UiKit.Center(pip.rectTransform, new Vector2((k - (d.maxLevel - 1) * 0.5f) * 17f, -60), new Vector2(12, 12));
+                }
+            }
         }
     }
 
     void UpdateGameOver(float dt)
     {
         overT += dt;
-        // tiêu đề bật vào
+
+        // tiêu đề: nhiễu sóng mạnh lúc đầu, thỉnh thoảng giật lại
+        glitchT -= dt;
+        bool glitch = overT < 0.8f || glitchT < 0f;
+        if (glitchT < -0.12f) glitchT = Random.Range(1.5f, 3.5f);
+        float j = glitch ? 10f : 2f;
+        goTitleR.rectTransform.anchoredPosition = new Vector2(Random.Range(-j, j), Random.Range(-j * 0.3f, j * 0.3f));
+        goTitleC.rectTransform.anchoredPosition = new Vector2(Random.Range(-j, j), Random.Range(-j * 0.3f, j * 0.3f));
+        goTitleRt.anchoredPosition = new Vector2(glitch ? Random.Range(-6f, 6f) : 0f, 380f);
         float k = Mathf.Clamp01(overT / 0.35f);
-        float s = Mathf.Lerp(1.6f, 1f, 1f - (1f - k) * (1f - k));
-        overHeadRt.localScale = Vector3.one * s;
-        overHeadline.color = new Color(1f, 0.38f, 0.35f, k);
-        // số liệu chạy dần
-        float c = Mathf.Clamp01((overT - 0.35f) / 1.2f);
-        c = 1f - (1f - c) * (1f - c);
-        tileValue[0].text = Settings.FormatTime(Run.Clock * c);
-        tileValue[1].text = Mathf.RoundToInt(Run.Level * c).ToString();
-        tileValue[2].text = Mathf.RoundToInt(Run.Kills * c).ToString();
-        tileValue[3].text = "+" + Mathf.RoundToInt(reward * c);
-        if (newRecord)
+        goTitle.color = new Color(1f, 0.92f, 0.9f, k);
+
+        // nhật ký chạy từng dòng, số đếm dần
+        float[] targets = { Run.Clock, Run.Level, Run.Kills, reward, evolvedCount };
+        for (int i = 0; i < 5; i++)
         {
-            recordRt.localRotation = Quaternion.Euler(0f, 0f, -6f + Mathf.Sin(overT * 3f) * 3f);
-            recordRt.localScale = Vector3.one * (1f + Mathf.Sin(overT * 6f) * 0.04f);
+            float start = 0.45f + i * 0.28f;
+            float p = Mathf.Clamp01((overT - start) / 0.5f);
+            bool on = overT >= start;
+            logLabel[i].gameObject.SetActive(on);
+            logValue[i].gameObject.SetActive(on);
+            if (!on) continue;
+            float e = 1f - (1f - p) * (1f - p);
+            logValue[i].text = i == 0 ? Settings.FormatTime(targets[0] * e)
+                             : i == 3 ? "+" + Mathf.RoundToInt(targets[i] * e)
+                             : Mathf.RoundToInt(targets[i] * e).ToString();
         }
-        if (overT > 0.6f)
+        goCursor.color = new Color(Term.r, Term.g, Term.b, Mathf.Repeat(overT, 0.8f) < 0.4f ? 1f : 0f);
+        goCursor.rectTransform.anchoredPosition = new Vector2(30, 6);
+
+        // con dấu đóng xuống sau khi nhật ký chạy xong
+        float stampAt = 0.45f + 5 * 0.28f + 0.2f;
+        float sp = Mathf.Clamp01((overT - stampAt) / 0.22f);
+        goStamp.gameObject.SetActive(overT >= stampAt);
+        goGradeLabel.gameObject.SetActive(overT >= stampAt);
+        goRecord.gameObject.SetActive(overT >= stampAt + 0.3f);
+        if (overT >= stampAt)
         {
-            if (Inp.Restart() || Inp.Confirm()) Run.WantRestart = true;
+            float s = Mathf.Lerp(2.2f, 1f, sp * sp);
+            goStamp.localScale = Vector3.one * s;
+            goStamp.localRotation = Quaternion.Euler(0f, 0f, -12f);
+            Color c = gradeColor; c.a = sp;
+            goStampRing.color = c;
+            goStampInner.color = new Color(c.r, c.g, c.b, sp * 0.6f);
+            goGrade.color = c;
+            if (sp >= 1f && overT - dt < stampAt + 0.22f) { World.Shake(0.3f); Sfx.Play(Snd.Beam, 0.7f); }
         }
+
+        // thẻ trang bị hiện lần lượt
+        for (int i = 0; i < goLoadout.childCount; i++)
+        {
+            var cg = goLoadout.GetChild(i).GetComponent<CanvasGroup>();
+            if (cg == null) continue;
+            float a = Mathf.Clamp01((overT - stampAt - 0.3f - i * 0.08f) / 0.25f);
+            cg.alpha = a;
+            cg.transform.localScale = Vector3.one * Mathf.Lerp(0.85f, 1f, a);
+        }
+
+        if (overT > 0.6f && (Inp.Restart() || Inp.Confirm())) Run.WantRestart = true;
     }
 
     // =====================================================================
@@ -504,6 +786,7 @@ public class Menus : MonoBehaviour
         if (Inp.Escape())
         {
             if (howTo.activeSelf) CloseHowTo();
+            else if (basePanel.activeSelf) CloseBase();
             else if (settings.activeSelf) { if (settingsFromMenu) CloseSettings(); else Resume(); }
             else if (Run.Over) GoMenu();
             else if (Run.Playing) OpenPause();
@@ -518,14 +801,20 @@ public class Menus : MonoBehaviour
                 float k = Mathf.Clamp01((menuT - 0.15f - i * 0.08f) / 0.35f);
                 float e = 1f - (1f - k) * (1f - k) * (1f - k);
                 var cg = mainButtons[i];
-                cg.localPosition = new Vector3(Mathf.Lerp(-120f, 0f, e), cg.localPosition.y, 0f);
-                var img = cg.GetComponent<Image>();
-                var col = img.color; col.a = e; img.color = col;
+                cg.alpha = e;
+                var rt = (RectTransform)cg.transform;
+                rt.anchoredPosition = new Vector2(Mathf.Lerp(-120f, 0f, e), rt.anchoredPosition.y);
             }
             titleRt.anchoredPosition = new Vector2(104, -150 + Mathf.Sin(menuT * 1.4f) * 6f);
             tipT += dt;
             if (tipT > 6f) { tipT = 0f; tipIndex = (tipIndex + 1) % TipsVi.Length; RelabelTip(); }
-            if (!settings.activeSelf && !howTo.activeSelf && Inp.Confirm()) StartGame();
+            if (!settings.activeSelf && !howTo.activeSelf && !basePanel.activeSelf && Inp.Confirm()) StartGame();
+            foreach (var t in baseTiles)
+            {
+                if (t.flash <= 0f) continue;
+                t.flash = Mathf.MoveTowards(t.flash, 0f, dt * 2f);
+                t.glow.color = new Color(t.d.color.r, t.d.color.g, t.d.color.b, t.flash * 0.6f);
+            }
         }
 
         if (gameOver.activeSelf) UpdateGameOver(dt);
@@ -545,6 +834,11 @@ public class Menus : MonoBehaviour
         subtitle.text = Loc.T("Một robot nhỏ. Một hành tinh gỉ sét. Bầy quái vô tận.\nNhặt linh kiện, tiến hoá vũ khí, sống sót lâu nhất có thể.",
                               "One tiny robot. One rust planet. An endless swarm.\nSalvage parts, evolve weapons, survive as long as you can.");
         btnStart.text = Loc.T("BẮT ĐẦU", "START");
+        btnBase.text = Loc.T("CĂN CỨ", "BASE");
+        baseTitle.text = Loc.T("CĂN CỨ", "BASE");
+        baseSub.text = Loc.T("Dùng phế liệu mang về từ các trận để nâng cấp robot vĩnh viễn", "Spend scrap from your runs on permanent robot upgrades");
+        baseBack.text = Loc.T("QUAY LẠI", "BACK");
+        if (basePanel.activeSelf) RefreshBase();
         btnSettings.text = Loc.T("CÀI ĐẶT", "SETTINGS");
         btnHowTo.text = Loc.T("HƯỚNG DẪN", "HOW TO PLAY");
         btnQuit.text = Loc.T("THOÁT", "QUIT");
@@ -553,39 +847,51 @@ public class Menus : MonoBehaviour
             Loc.T("Hạ nhiều nhất", "Most kills") + ":  <b><color=#FFFFFF>" + Settings.BestKills + "</color></b>\n" +
             Loc.T("Kho phế liệu căn cứ", "Base scrap bank") + ":  <b><color=#F7D774>" + Settings.ScrapBank + "</color></b>     " +
             Loc.T("Số trận", "Runs") + ":  <b><color=#FFFFFF>" + Settings.Runs + "</color></b>";
-        version.text = Loc.T("Rustfall v0.4  •  Hình ảnh & âm thanh: Kenney (CC0)", "Rustfall v0.4  •  Art & audio: Kenney (CC0)");
+        version.text = Loc.T("Rustfall v0.5  •  Hình ảnh & âm thanh: Kenney (CC0)", "Rustfall v0.5  •  Art & audio: Kenney (CC0)");
         RelabelTip();
 
         // hướng dẫn
         howTitle.text = Loc.T("HƯỚNG DẪN", "HOW TO PLAY");
-        howBody.text = Loc.T(
-            "<b>Di chuyển:</b>  W A S D / phím mũi tên, hoặc giữ chuột về hướng muốn đi.\n" +
-            "<b>Tấn công:</b>  robot <b>tự động</b> bắn - bạn chỉ cần né và chọn đường.\n" +
-            "<b>Lên cấp:</b>  nhặt <color=#2A8FD0>năng lượng</color> từ quái → chọn 1 trong 3 thẻ (phím 1/2/3). Lên cấp hồi đầy máu.\n" +
-            "<b>Giới hạn:</b>  4 vũ khí + 4 nâng cấp phụ, mỗi món tối đa cấp 5.\n" +
-            "<b>Tiến hoá:</b>  vũ khí cấp 5 + đúng nâng cấp phụ → thẻ <color=#8A4FD0>TIẾN HOÁ</color> tím.\n" +
-            "<b>Bản đồ:</b>  ao độc làm chậm và mất máu, hang quái đỏ ở mép map, quái tinh anh mỗi 2 phút.\n" +
-            "<b>Hỗ trợ:</b>  <color=#2E9E4F>Trạm sửa chữa</color> (đứng vào để hồi máu) • <color=#A86A00>Thùng tiếp tế</color>: Sửa chữa, Khiên, Quá tải, Bom EMP, Nam châm, Năng lượng.\n" +
-            "<b>Phím tắt:</b>  ESC tạm dừng / cài đặt  •  R chơi lại khi thua.",
-            "<b>Move:</b>  W A S D / arrow keys, or hold the mouse toward where you want to go.\n" +
-            "<b>Attack:</b>  the robot fires <b>automatically</b> - just dodge and position.\n" +
-            "<b>Level up:</b>  collect <color=#2A8FD0>energy</color> from enemies → pick 1 of 3 cards (keys 1/2/3). Level ups fully heal.\n" +
-            "<b>Limits:</b>  4 weapons + 4 upgrades, each up to level 5.\n" +
-            "<b>Evolution:</b>  Lv 5 weapon + its matching upgrade → a purple <color=#8A4FD0>EVOLUTION</color> card.\n" +
-            "<b>Map:</b>  toxic pools slow and hurt, red nests sit at the edges, elites spawn every 2 minutes.\n" +
-            "<b>Support:</b>  <color=#2E9E4F>Repair Stations</color> (stand on them to heal) • <color=#A86A00>Supply crates</color>: Repair, Shield, Overdrive, EMP, Magnet, Energy.\n" +
-            "<b>Keys:</b>  ESC pause / settings  •  R restart after defeat.");
-        if (!settingsLight) howBody.text = howBody.text.Replace("#2A8FD0", "#6FD6FF").Replace("#8A4FD0", "#C79BFF").Replace("#2E9E4F", "#6BE38A").Replace("#A86A00", "#F7D774");
+        string[] hv =
+        {
+            "DI CHUYỂN", "W A S D / phím mũi tên,\nhoặc giữ chuột về hướng muốn đi.",
+            "TỰ TẤN CÔNG", "Robot tự bắn kẻ địch gần nhất.\nBạn chỉ cần né và chọn đường.",
+            "LÊN CẤP", "Nhặt <color=#6FD6FF>năng lượng</color> → chọn 1/3 thẻ.\nKhông ưng: <color=#F7D774>Đổi thẻ</color> hoặc <color=#F7D774>Bỏ qua</color>.",
+            "TIẾN HOÁ", "Vũ khí <color=#C79BFF>cấp 5</color> + đúng nâng cấp phụ\n→ thẻ tím <color=#C79BFF>TIẾN HOÁ</color>.",
+            "GIỚI HẠN", "<color=#C39BFF>4 vũ khí</color> + <color=#C39BFF>4 nâng cấp phụ</color>,\nmỗi món tối đa cấp 5.",
+            "NGUY HIỂM", "<color=#9BE36B>Ao độc</color> làm chậm & mất máu.\nQuái <color=#F7D774>tinh anh</color> viền vàng rất trâu.",
+            "TRẠM SỬA CHỮA", "Đứng vào: hồi <color=#6BE38A>35% máu</color>.\nSau đó trạm khoá <color=#FF9F43>60 giây</color>.",
+            "THÙNG TIẾP TẾ", "Theo <color=#F7D774>mũi tên vàng</color>: Khiên,\nQuá tải, Bom EMP, Nam châm...",
+        };
+        string[] he =
+        {
+            "MOVE", "W A S D / arrow keys,\nor hold the mouse where you want to go.",
+            "AUTO-FIRE", "The robot shoots the nearest enemy.\nYou just dodge and position.",
+            "LEVEL UP", "Collect <color=#6FD6FF>energy</color> → pick 1 of 3 cards.\nDon't like them? <color=#F7D774>Reroll</color> or <color=#F7D774>Skip</color>.",
+            "EVOLUTION", "<color=#C79BFF>Lv 5</color> weapon + its matching upgrade\n→ a purple <color=#C79BFF>EVOLUTION</color> card.",
+            "SLOTS", "<color=#C39BFF>4 weapons</color> + <color=#C39BFF>4 upgrades</color>,\neach up to level 5.",
+            "DANGER", "<color=#9BE36B>Toxic pools</color> slow and hurt.\nGold-ringed <color=#F7D774>elites</color> are tough.",
+            "REPAIR STATION", "Stand on it: heal <color=#6BE38A>35% HP</color>.\nThen it locks for <color=#FF9F43>60 seconds</color>.",
+            "SUPPLY CRATE", "Follow the <color=#F7D774>yellow arrow</color>: Shield,\nOverdrive, EMP bomb, Magnet...",
+        };
+        var src = Loc.Current == Lang.VI ? hv : he;
+        for (int i = 0; i < 8; i++) { howHead[i].text = src[i * 2]; howText[i].text = src[i * 2 + 1]; }
+        howKeys.text = Loc.T("<color=#F7D774>ESC</color> Tạm dừng      <color=#F7D774>1 / 2 / 3</color> Chọn thẻ      <color=#F7D774>R</color> Chơi lại khi thua      <color=#F7D774>Enter</color> Bắt đầu",
+                             "<color=#F7D774>ESC</color> Pause      <color=#F7D774>1 / 2 / 3</color> Pick card      <color=#F7D774>R</color> Restart after defeat      <color=#F7D774>Enter</color> Start");
         howBack.text = Loc.T("ĐÃ HIỂU", "GOT IT");
 
         // cài đặt
         setTitle.text = settingsFromMenu ? Loc.T("CÀI ĐẶT", "SETTINGS") : Loc.T("TẠM DỪNG", "PAUSED");
-        lblLang.text = Loc.T("Ngôn ngữ", "Language");
+        setSub.text = settingsFromMenu ? "" : Loc.T("Trận đấu đang dừng  •  ", "Run paused  •  ") + Settings.FormatTime(Run.Clock) + "  •  " + Loc.T("Cấp ", "Lv ") + Run.Level;
+        secAudio.text = Loc.T("ÂM THANH", "AUDIO");
+        secDisplay.text = Loc.T("HIỂN THỊ", "DISPLAY");
+        secLang.text = Loc.T("NGÔN NGỮ", "LANGUAGE");
         lblMaster.text = Loc.T("Âm lượng tổng", "Master volume");
         lblSfx.text = Loc.T("Hiệu ứng", "Sound effects");
         lblMusic.text = Loc.T("Nhạc nền", "Ambience");
         lblDmg.text = Loc.T("Số sát thương", "Damage numbers");
         lblShake.text = Loc.T("Rung màn hình", "Screen shake");
+        lblLangRow.text = Loc.T("Ngôn ngữ", "Language");
         btnVi.text = "Tiếng Việt";
         btnVi.font = UiKit.FontVi;      // font Kenney không có dấu tiếng Việt
         btnEn.text = "English";

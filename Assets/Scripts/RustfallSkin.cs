@@ -92,6 +92,40 @@ public class RustfallSkin : ScriptableObject
     public AudioClip ambience;
     [Range(0f, 1f)] public float ambienceVolume = 0.12f;
 
+    // ---- Quái lắp ráp từ bộ phận (Kenney Monster Builder) ----
+    [System.Serializable]
+    public class MonsterLook
+    {
+        public Sprite body;
+        public Sprite arm;          // để trống = không có tay
+        public Sprite leg;
+        public Sprite eye;
+        [Range(1, 3)] public int eyes = 2;
+        public Sprite mouth;
+        public Sprite detail;       // sừng / ăng-ten / tai trên đầu
+        [Range(0.6f, 1.6f)] public float size = 1f;
+    }
+
+    [Header("Quái vật (Kenney Monster Builder) - để trống thân = vẽ bằng code")]
+    public MonsterLook crawlerLook = new MonsterLook();
+    public MonsterLook runnerLook = new MonsterLook();
+    public MonsterLook bruteLook = new MonsterLook();
+
+    public MonsterLook LookFor(string enemyId)
+    {
+        switch (enemyId)
+        {
+            case "crawler": return crawlerLook;
+            case "runner": return runnerLook;
+            default: return bruteLook;
+        }
+    }
+
+    [Header("Âm thanh va chạm (Kenney Impact Sounds)")]
+    public AudioClip[] sfxHit;      // đạn / vũ khí trúng quái
+    public AudioClip[] sfxBlock;    // khiên / lá chắn chặn đòn
+    public AudioClip[] sfxCrate;    // mở thùng tiếp tế
+
     public BiomeArt For(Biome b)
     {
         switch (b)
