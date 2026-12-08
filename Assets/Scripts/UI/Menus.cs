@@ -52,7 +52,7 @@ public class Menus : MonoBehaviour
     // tab Hiển thị (chế độ cửa sổ + độ phân giải chỉ áp dụng khi bấm ÁP DỤNG)
     Text lblMode, lblRes, lblVsync, lblFpsCap, lblShowFps, valMode, valRes, valFpsCap, stVsync, stShowFps, btnApply, displayHint;
     UiSwitch swVsync, swShowFps;
-    CanvasGroup fpsCapGroup, applyGroup;
+    CanvasGroup fpsCapGroup, applyGroup, resGroup;
     Settings.WindowMode pendMode;
     int pendRes;
     List<Vector2Int> resolutions;
@@ -419,6 +419,7 @@ public class Menus : MonoBehaviour
         p = (RectTransform)pages[1].transform;
         lblMode = Row(p, 140, lc); valMode = Picker(p, 140, () => StepMode(-1), () => StepMode(1));
         lblRes = Row(p, 84, lc); valRes = Picker(p, 84, () => StepRes(-1), () => StepRes(1));
+        resGroup = valRes.transform.parent.gameObject.AddComponent<CanvasGroup>();
         var ar = UiKit.NewRect(p, "Apply");
         UiKit.Center(ar, new Vector2(120, 30), new Vector2(220, 46));
         applyGroup = ar.gameObject.AddComponent<CanvasGroup>();
@@ -538,32 +539,36 @@ public class Menus : MonoBehaviour
     }
 
     // ---- Hiển thị: chọn trước, bấm ÁP DỤNG mới đổi (tránh màn hình nháy liên tục) ----
+    // Toàn màn hình luôn dùng độ phân giải gốc của màn hình -> ô kích thước chỉ dùng khi chọn Cửa sổ.
     void StepMode(int dir)
     {
-        int n = 3;
-        int m = ((int)pendMode + dir + n) % n;
-        if (m == (int)Settings.WindowMode.Exclusive && !Settings.ExclusiveSupported) m = (m + dir + n) % n;
-        pendMode = (Settings.WindowMode)m;
+        pendMode = pendMode == Settings.WindowMode.Fullscreen ? Settings.WindowMode.Windowed : Settings.WindowMode.Fullscreen;
         RefreshValues();
     }
 
     void StepRes(int dir)
     {
-        if (resolutions == null || resolutions.Count == 0) return;
+        if (pendMode != Settings.WindowMode.Windowed || resolutions == null || resolutions.Count == 0) return;
         pendRes = Mathf.Clamp(pendRes + dir, 0, resolutions.Count - 1);
         RefreshValues();
+    }
+
+    Vector2Int PendingSize()
+    {
+        return pendMode == Settings.WindowMode.Fullscreen ? Settings.NativeResolution : resolutions[pendRes];
     }
 
     bool DisplayDirty()
     {
         return resolutions != null && resolutions.Count > 0 &&
-               (pendMode != Settings.CurrentWindowMode || resolutions[pendRes] != Settings.CurrentResolution);
+               (pendMode != Settings.CurrentWindowMode || PendingSize() != Settings.CurrentResolution);
     }
 
     void ApplyDisplay()
     {
         if (!DisplayDirty()) return;
-        Settings.ApplyDisplay(pendMode, resolutions[pendRes]);
+        Settings.ApplyDisplay(pendMode, PendingSize());
+        resyncT = 0.4f;   // Unity đổi màn hình ở khung hình sau -> đọc lại sau một chút
         RefreshValues();
     }
 
@@ -571,18 +576,22 @@ public class Menus : MonoBehaviour
     void SyncDisplay()
     {
         pendMode = Settings.CurrentWindowMode;
-        resolutions = new List<Vector2Int>(Settings.Resolutions());
-        pendRes = Mathf.Max(0, resolutions.IndexOf(Settings.CurrentResolution));
+        resolutions = new List<Vector2Int>(Settings.WindowSizes());
+        pendRes = resolutions.IndexOf(Settings.CurrentResolution);
+        if (pendRes < 0)
+        {
+            // đang toàn màn hình: gợi ý cửa sổ lớn nhất không quá 80% chiều cao màn hình
+            pendRes = 0;
+            int maxH = Mathf.RoundToInt(Settings.NativeResolution.y * 0.8f);
+            for (int i = 0; i < resolutions.Count; i++) if (resolutions[i].y <= maxH) pendRes = i;
+        }
     }
+
+    float resyncT;
 
     string ModeName(Settings.WindowMode m)
     {
-        switch (m)
-        {
-            case Settings.WindowMode.Exclusive: return Loc.T("Toàn màn hình (độc quyền)", "Exclusive fullscreen");
-            case Settings.WindowMode.Windowed: return Loc.T("Cửa sổ", "Windowed");
-            default: return Loc.T("Toàn màn hình", "Fullscreen");
-        }
+        return m == Settings.WindowMode.Windowed ? Loc.T("Cửa sổ", "Windowed") : Loc.T("Toàn màn hình", "Fullscreen");
     }
 
     void OpenSettings(bool fromMenu)
@@ -664,7 +673,11 @@ public class Menus : MonoBehaviour
 
         // hiển thị
         valMode.text = ModeName(pendMode);
-        valRes.text = resolutions != null && resolutions.Count > 0 ? Settings.ResolutionLabel(resolutions[pendRes]) : "-";
+        bool windowed = pendMode == Settings.WindowMode.Windowed;
+        valRes.text = resolutions != null && resolutions.Count > 0 ? Settings.ResolutionLabel(PendingSize()) : "-";
+        resGroup.alpha = windowed ? 1f : 0.55f;          // toàn màn hình: tự theo màn hình, không chọn được
+        resGroup.interactable = windowed;
+        lblRes.text = windowed ? Loc.T("Kích thước cửa sổ", "Window size") : Loc.T("Độ phân giải (gốc)", "Resolution (native)");
         bool dirty = DisplayDirty();
         applyGroup.alpha = dirty ? 1f : 0.35f;
         applyGroup.interactable = dirty;
@@ -999,6 +1012,11 @@ public class Menus : MonoBehaviour
 
         if (gameOver.activeSelf) UpdateGameOver(dt);
         UpdateFps(dt);
+        if (resyncT > 0f)
+        {
+            resyncT -= dt;
+            if (resyncT <= 0f && settings.activeSelf) { SyncDisplay(); RefreshValues(); }
+        }
     }
 
     void RelabelTip()
@@ -1072,7 +1090,6 @@ public class Menus : MonoBehaviour
         lblMusic.text = Loc.T("Nhạc nền", "Music");
         lblAmb.text = Loc.T("Âm thanh môi trường", "Ambience");
         lblMode.text = Loc.T("Chế độ hiển thị", "Display mode");
-        lblRes.text = Loc.T("Độ phân giải", "Resolution");
         btnApply.text = Loc.T("ÁP DỤNG", "APPLY");
         lblVsync.text = "VSync";
         lblFpsCap.text = Loc.T("Giới hạn FPS", "Frame rate limit");

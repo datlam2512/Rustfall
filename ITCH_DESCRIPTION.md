@@ -41,7 +41,7 @@ Hold out for **15 minutes** and the evac ship will take you home.
 - **A living map** — 5 biomes (crash site, rust dunes, crystal field, toxic marsh, scrap yard),
   monster nests, toxic pools, repair pads with cooldowns and supply crates full of power-ups.
 - **Base upgrades** — bring scrap home and buy permanent upgrades between runs.
-- **Full settings menu** — fullscreen / borderless / windowed, resolution picker (16:9, 16:10, 21:9...),
+- **Full settings menu** — fullscreen at your monitor's native resolution (1080p, 1440p, 4K, ultrawide...) or windowed,
   VSync, frame rate limit, FPS counter, separate music / SFX / ambience volume, auto-pause on Alt+Tab.
 - **English & Vietnamese**.
 
@@ -83,7 +83,7 @@ nhấn chìm bạn. Cầm cự **15 phút** để tàu sơ tán đến đón b�
   và trùm **Mẹ Bầy** ở phút 5 và phút 10. Mọi đòn nguy hiểm đều có cảnh báo trước.
 - **Bản đồ sống động** — 5 vùng đất, hang quái, ao độc, trạm sửa chữa có thời gian hồi, thùng tiếp tế chứa vật phẩm hỗ trợ.
 - **Nâng cấp căn cứ** — mang phế liệu về để mua nâng cấp vĩnh viễn giữa các lượt chơi.
-- **Cài đặt đầy đủ** — toàn màn hình / cửa sổ, chọn độ phân giải (16:9, 16:10, 21:9...), VSync, giới hạn FPS,
+- **Cài đặt đầy đủ** — toàn màn hình theo độ phân giải gốc của màn hình (Full HD, 2K, 4K, màn siêu rộng...) hoặc cửa sổ, VSync, giới hạn FPS,
   hiện FPS, chỉnh riêng âm lượng nhạc / hiệu ứng / tiếng nền, tự tạm dừng khi Alt+Tab.
 - **Tiếng Việt & English**.
 

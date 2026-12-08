@@ -72,59 +72,58 @@ public static class Settings
     }
 
     // ---- Chế độ cửa sổ ----
-    public enum WindowMode { Borderless = 0, Exclusive = 1, Windowed = 2 }
+    // Toàn màn hình = cửa sổ không viền phủ kín màn hình, LUÔN dùng độ phân giải gốc
+    // của màn hình đang hiển thị game (2K -> 2560x1440, Full HD -> 1920x1080...).
+    // Cửa sổ = người chơi chọn kích thước cửa sổ.
+    public enum WindowMode { Fullscreen = 0, Windowed = 1 }
 
     public static WindowMode CurrentWindowMode
     {
+        get { return Screen.fullScreenMode == FullScreenMode.Windowed ? WindowMode.Windowed : WindowMode.Fullscreen; }
+    }
+
+    // Độ phân giải gốc của màn hình đang chứa cửa sổ game
+    public static Vector2Int NativeResolution
+    {
         get
         {
-            switch (Screen.fullScreenMode)
-            {
-                case FullScreenMode.ExclusiveFullScreen: return WindowMode.Exclusive;
-                case FullScreenMode.Windowed: return WindowMode.Windowed;
-                default: return WindowMode.Borderless;
-            }
+            var d = Screen.mainWindowDisplayInfo;
+            if (d.width > 0 && d.height > 0) return new Vector2Int(d.width, d.height);
+            return new Vector2Int(Screen.currentResolution.width, Screen.currentResolution.height);
         }
     }
 
-    // Chế độ "toàn màn hình độc quyền" chỉ có trên Windows
-    public static bool ExclusiveSupported { get { return Application.platform == RuntimePlatform.WindowsPlayer || Application.platform == RuntimePlatform.WindowsEditor; } }
-
-    static FullScreenMode ToUnity(WindowMode m)
-    {
-        switch (m)
-        {
-            case WindowMode.Exclusive: return FullScreenMode.ExclusiveFullScreen;
-            case WindowMode.Windowed: return FullScreenMode.Windowed;
-            default: return FullScreenMode.FullScreenWindow;
-        }
-    }
-
-    // ---- Độ phân giải ----
+    // ---- Kích thước cửa sổ (chỉ dùng ở chế độ Cửa sổ) ----
     static readonly System.Collections.Generic.List<Vector2Int> resList = new System.Collections.Generic.List<Vector2Int>();
 
-    // Danh sách độ phân giải màn hình hỗ trợ (không trùng, nhỏ -> lớn, tối thiểu 800x600)
-    public static System.Collections.Generic.List<Vector2Int> Resolutions()
+    // Các kích thước vừa với màn hình hiện tại (không trùng, nhỏ -> lớn, tối thiểu 800x600)
+    public static System.Collections.Generic.List<Vector2Int> WindowSizes()
     {
         resList.Clear();
+        var work = Screen.mainWindowDisplayInfo.workArea;
+        int maxW = work.width > 0 ? work.width : NativeResolution.x;
+        int maxH = work.height > 0 ? work.height : NativeResolution.y;
         foreach (var r in Screen.resolutions)
         {
             var v = new Vector2Int(r.width, r.height);
-            if (v.x < 800 || v.y < 600 || resList.Contains(v)) continue;
+            if (v.x < 800 || v.y < 600 || v.x > maxW || v.y > maxH || resList.Contains(v)) continue;
             resList.Add(v);
         }
-        var cur = CurrentResolution;
-        if (!resList.Contains(cur)) resList.Add(cur);
+        if (resList.Count == 0) resList.Add(new Vector2Int(Mathf.Min(1280, maxW), Mathf.Min(720, maxH)));
         resList.Sort((a, b) => a.x != b.x ? a.x.CompareTo(b.x) : a.y.CompareTo(b.y));
         return resList;
     }
 
     public static Vector2Int CurrentResolution { get { return new Vector2Int(Screen.width, Screen.height); } }
 
-    public static void ApplyDisplay(WindowMode mode, Vector2Int res)
+    public static void ApplyDisplay(WindowMode mode, Vector2Int windowSize)
     {
-        if (mode == WindowMode.Exclusive && !ExclusiveSupported) mode = WindowMode.Borderless;
-        Screen.SetResolution(res.x, res.y, ToUnity(mode));
+        if (mode == WindowMode.Fullscreen)
+        {
+            var n = NativeResolution;
+            Screen.SetResolution(n.x, n.y, FullScreenMode.FullScreenWindow);
+        }
+        else Screen.SetResolution(windowSize.x, windowSize.y, FullScreenMode.Windowed);
     }
 
     // "1920 x 1080  (16:9)"

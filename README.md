@@ -52,7 +52,7 @@ Thứ tự khởi động (`Boot.Register(order, ...)`, số nhỏ chạy trư�
 ## 3. Cấu trúc thư mục `Assets/Scripts`
 
 ```
-Core/       Bộ khung: Boot (khởi động), Run (trạng thái trận), Ticker (đồng hồ),
+Core/       Bộ khung: Boot (khởi động), Run (trạng thái trận), Ticker (đồng hồ), DisplayManager (màn hình chính + độ phân giải gốc),
             Art (vẽ hình cơ bản), Inp (đọc phím), Settings (lưu cài đặt), Loc (VI/EN)
 World/      World (bản đồ sinh ngẫu nhiên, vùng, vật cản, camera), RustfallSkin (gắn ảnh/âm thanh)
 Player/     Player + Stats (chỉ số robot)
@@ -133,6 +133,8 @@ Mở `Assets/Art/RustfallSkin.asset` trong Inspector. Ô nào có ảnh/âm than
 
 > Chế độ cửa sổ và độ phân giải **không** lưu trong PlayerPrefs của game: Unity tự nhớ (kể cả khi bấm Alt+Enter).
 > Bảng cài đặt chỉ đọc `Screen` khi mở và gọi `Screen.SetResolution` khi bấm **Áp dụng**.
+> Toàn màn hình luôn dùng độ phân giải gốc của màn đang hiển thị; `Core/DisplayManager.cs` đưa game về màn hình chính
+> khi mở và tự chỉnh lại khi game bị chuyển sang màn khác.
 
 ### Thêm chữ hai ngôn ngữ
 Luôn viết `Loc.T("Tiếng Việt", "English")`. Không viết chuỗi cứng một ngôn ngữ.
