@@ -379,11 +379,16 @@ MonoBehaviour:
     regen: 0
     energyGain: 1
     area: 1
+    crit: 0
+    thorns: 0
+    barrier: 0
+    killHeal: 0
   Hp: 100
   Radius: 0.45
   BaseName: R-01 Mini
   Title: 
   BodyColor: {r: 0.35, g: 0.8, b: 1, a: 1}
+  LevelUpHeal: 0.3
 --- !u!4 &908663685
 Transform:
   m_ObjectHideFlags: 0
@@ -428,7 +433,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c59c266749e0b1c41989adce142515fd, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::World
-  seed: 7
+  seed: 29179
   size: 80
   newSeedEachRun: 0
   obstaclesPerBiome: 12
