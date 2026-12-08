@@ -138,24 +138,17 @@ MonoBehaviour:
   - {fileID: 8300000, guid: 031fa2ecc3d69bc46bbdd6c02e0f6d99, type: 3}
   - {fileID: 8300000, guid: 53e932be29d29f3478c9a5c5a7bed1b3, type: 3}
   sfxSaw:
-  - {fileID: 8300000, guid: 660b196d650dfe44cb70b655462422c0, type: 3}
-  - {fileID: 8300000, guid: 2fb0879aeeb04b240be05f36ba1f6e7e, type: 3}
-  - {fileID: 8300000, guid: 059a2cee3a0f88f41bc78062ec562f30, type: 3}
-  - {fileID: 8300000, guid: c5bc32d6b7cf1d346ab074908d1b1751, type: 3}
-  - {fileID: 8300000, guid: ca66588a279ac574bbc5b4d7392bf3f5, type: 3}
+  - {fileID: 8300000, guid: 03d513f394613fd4484f8a756ff03af7, type: 3}
+  - {fileID: 8300000, guid: a8cf3a12b1132204aa2811afef40d0c8, type: 3}
+  - {fileID: 8300000, guid: 1de5d7a535760784891b2617a6e8c464, type: 3}
+  - {fileID: 8300000, guid: db4946b2e83ea2a4fad76868388a8258, type: 3}
+  - {fileID: 8300000, guid: ede5d1a9d33d80240b15789a5aff2dbc, type: 3}
   sfxEnemyDie:
-  - {fileID: 8300000, guid: 40b0438ee8fd5bf4e98b0fabd78775a5, type: 3}
-  - {fileID: 8300000, guid: f7fb2cebb69a3ca449cba06b5b38890b, type: 3}
-  - {fileID: 8300000, guid: 4797093bc00120349a2267e8d4468a2f, type: 3}
-  - {fileID: 8300000, guid: ed331466a1263874eb80b7d01f4f385b, type: 3}
-  - {fileID: 8300000, guid: 385c34868ef3caa4fa6bea7727f37148, type: 3}
+  - {fileID: 8300000, guid: 492be5aa9a50b204e9d841fdf03b72a5, type: 3}
   sfxEliteDie:
-  - {fileID: 8300000, guid: b8d92f02ff16588468285101c14ea3a4, type: 3}
-  - {fileID: 8300000, guid: 67c085f3fbf5acb418a50e59d5ff34f4, type: 3}
+  - {fileID: 8300000, guid: 4cea6c8aaeaa985499d483f05deb905b, type: 3}
   sfxHurt:
-  - {fileID: 8300000, guid: 4efdec34372bffd499914e8dc4d0b98e, type: 3}
-  - {fileID: 8300000, guid: 869aac025a5fe254093e85072ceb5e76, type: 3}
-  - {fileID: 8300000, guid: 66f50ce67020d0547bb059cba55dc8a1, type: 3}
+  - {fileID: 8300000, guid: c83c86e1caa67c44f988eb12bc2e550f, type: 3}
   sfxPickup:
   - {fileID: 8300000, guid: f757819e0105ece42869851f55f6c412, type: 3}
   - {fileID: 8300000, guid: 904da6cc28814404ca0db164616e2dbb, type: 3}
