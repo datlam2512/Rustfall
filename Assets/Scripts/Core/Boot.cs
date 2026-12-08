@@ -34,9 +34,8 @@ public static class Boot
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void StartGame()
     {
-        // Bản export: khoá theo tần số màn hình (VSync) -> mượt, không chạy 500+ FPS làm nóng máy
-        QualitySettings.vSyncCount = 1;
-        Application.targetFrameRate = -1;
+        // VSync / giới hạn FPS theo cài đặt người chơi (mặc định: VSync bật -> mượt, không làm nóng máy)
+        Settings.ApplyFrameRate();
         Rebuild();
     }
 

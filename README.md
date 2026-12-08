@@ -125,6 +125,15 @@ Trạng thái trận nằm trong `Run` (static): `Playing`, `Frozen` (đang ch�
 Mở `Assets/Art/RustfallSkin.asset` trong Inspector. Ô nào có ảnh/âm thanh thì game dùng,
 ô nào để trống thì game tự vẽ bằng code. Sửa xong Scene tự vẽ lại.
 
+### Thêm một mục cài đặt
+1. `Core/Settings.cs`: thêm biến + property, đọc trong `Load()`/`LoadFrame()`, ghi trong `Save()` (khoá `rf.xxx`).
+2. `UI/Menus.cs` → `BuildSettings()`: thêm 1 dòng vào tab phù hợp (`pages[0]` Âm thanh, `pages[1]` Hiển thị,
+   `pages[2]` Trò chơi) bằng `Row` + `UiKit.Switch` / `UiKit.DarkSlider` / `Picker`.
+3. Đặt chữ trong `Relabel()`, cập nhật giá trị trong `RefreshValues()`.
+
+> Chế độ cửa sổ và độ phân giải **không** lưu trong PlayerPrefs của game: Unity tự nhớ (kể cả khi bấm Alt+Enter).
+> Bảng cài đặt chỉ đọc `Screen` khi mở và gọi `Screen.SetResolution` khi bấm **Áp dụng**.
+
 ### Thêm chữ hai ngôn ngữ
 Luôn viết `Loc.T("Tiếng Việt", "English")`. Không viết chuỗi cứng một ngôn ngữ.
 

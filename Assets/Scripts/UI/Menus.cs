@@ -7,7 +7,8 @@ using UnityEngine.UI;
 //  với thẻ nâng cấp:
 //   - MENU CHÍNH (camera lượn quanh hành tinh phía sau)
 //   - HƯỚNG DẪN: 8 ô minh hoạ có icon
-//   - CÀI ĐẶT / TẠM DỪNG (ESC): thanh trượt vàng, công tắc gạt, chọn ngôn ngữ
+//   - CÀI ĐẶT / TẠM DỪNG (ESC): 3 tab Âm thanh / Hiển thị / Trò chơi
+//     (âm lượng, chế độ cửa sổ, độ phân giải, VSync, giới hạn FPS, ngôn ngữ...)
 //   - MÀN THUA "TÍN HIỆU ĐÃ MẤT": nhật ký hộp đen chạy chữ, con dấu đánh giá,
 //     thẻ trang bị cuối trận
 // =====================================================================
@@ -39,13 +40,34 @@ public class Menus : MonoBehaviour
     // ---------------- Cài đặt / tạm dừng ----------------
     GameObject settings;
     bool settingsFromMenu;
-    Text setTitle, setSub, secAudio, secDisplay, secLang;
-    Text lblMaster, lblSfx, lblMusic, lblAmb, lblDmg, lblShake, valMaster, valSfx, valMusic, valAmb, stDmg, stShake;
-    Text btnVi, btnEn, btnResume, btnRestart, btnMenu, btnBack;
-    Image segVi, segEn;
-    GameObject pauseRow, backRow;
+    Text setTitle, setSub;
+    // 3 tab: 0 = Âm thanh, 1 = Hiển thị, 2 = Trò chơi
+    int tab;
+    readonly Text[] tabLabel = new Text[3];
+    readonly Image[] tabImg = new Image[3];
+    readonly GameObject[] pages = new GameObject[3];
+    // tab Âm thanh
+    Text lblMaster, lblSfx, lblMusic, lblAmb, valMaster, valSfx, valMusic, valAmb;
     Slider sMaster, sSfx, sMusic, sAmb;
-    UiSwitch swDmg, swShake;
+    // tab Hiển thị (chế độ cửa sổ + độ phân giải chỉ áp dụng khi bấm ÁP DỤNG)
+    Text lblMode, lblRes, lblVsync, lblFpsCap, lblShowFps, valMode, valRes, valFpsCap, stVsync, stShowFps, btnApply, displayHint;
+    UiSwitch swVsync, swShowFps;
+    CanvasGroup fpsCapGroup, applyGroup;
+    Settings.WindowMode pendMode;
+    int pendRes;
+    List<Vector2Int> resolutions;
+    // tab Trò chơi
+    Text lblDmg, lblShake, lblFocus, lblLangRow, stDmg, stShake, stFocus;
+    UiSwitch swDmg, swShake, swFocus;
+    Text btnVi, btnEn;
+    Image segVi, segEn;
+    // nút cuối bảng
+    Text btnResume, btnRestart, btnMenu, btnBack;
+    GameObject pauseRow, backRow;
+    // bộ đếm FPS (bật trong tab Hiển thị)
+    Text fpsText;
+    float fpsT;
+    int fpsFrames;
 
     // ---------------- Màn thua ----------------
     GameObject gameOver;
@@ -373,38 +395,52 @@ public class Menus : MonoBehaviour
         setTitle = UiKit.Title(box, new Vector2(0, 318), 40, 190);
         setSub = UiKit.Txt(box, "Sub", 19, new Color(0.62f, 0.66f, 0.74f), TextAnchor.MiddleCenter, false);
         UiKit.Center(setSub.rectTransform, new Vector2(0, 274), new Vector2(700, 28));
-
-        const float L = -360f, W = 720f;
         Color lc = UiKit.Cream;
 
-        secAudio = UiKit.Section(box, new Vector2(L, 232), W);
-        lblMaster = Row(box, 192, lc); sMaster = UiKit.DarkSlider(box, new Vector2(120, 192), 330, Settings.Master, v => { Settings.Master = v; RefreshValues(); }); valMaster = Val(box, 192);
-        lblSfx = Row(box, 150, lc); sSfx = UiKit.DarkSlider(box, new Vector2(120, 150), 330, Settings.Sfx, v => { Settings.Sfx = v; RefreshValues(); }); valSfx = Val(box, 150);
-        lblMusic = Row(box, 108, lc); sMusic = UiKit.DarkSlider(box, new Vector2(120, 108), 330, Settings.Music, v => { Settings.Music = v; RefreshValues(); }); valMusic = Val(box, 108);
-        lblAmb = Row(box, 66, lc); sAmb = UiKit.DarkSlider(box, new Vector2(120, 66), 330, Settings.Ambience, v => { Settings.Ambience = v; RefreshValues(); }); valAmb = Val(box, 66);
+        // ---- thanh tab ----
+        var tabs = SegGroup(box, new Vector2(0, 218), new Vector2(660, 54));
+        for (int i = 0; i < 3; i++)
+        {
+            int k = i;
+            tabImg[i] = SegPart(tabs, i, 3, () => ShowTab(k), out tabLabel[i]);
+            var page = UiKit.NewRect(box, "Page " + i);
+            UiKit.Stretch(page, 0);
+            pages[i] = page.gameObject;
+        }
 
-        secDisplay = UiKit.Section(box, new Vector2(L, 14), W);
-        lblDmg = Row(box, -30, lc); swDmg = UiKit.Switch(box, new Vector2(0, -30), Settings.DamageNumbers, v => { Settings.DamageNumbers = v; RefreshValues(); }); stDmg = State(box, -30);
-        lblShake = Row(box, -76, lc); swShake = UiKit.Switch(box, new Vector2(0, -76), Settings.Shake, v => { Settings.Shake = v; RefreshValues(); }); stShake = State(box, -76);
+        // ---- tab 0: ÂM THANH ----
+        var p = (RectTransform)pages[0].transform;
+        lblMaster = Row(p, 140, lc); sMaster = UiKit.DarkSlider(p, new Vector2(120, 140), 330, Settings.Master, v => { Settings.Master = v; RefreshValues(); }); valMaster = Val(p, 140);
+        lblSfx = Row(p, 80, lc); sSfx = UiKit.DarkSlider(p, new Vector2(120, 80), 330, Settings.Sfx, v => { Settings.Sfx = v; RefreshValues(); }); valSfx = Val(p, 80);
+        lblMusic = Row(p, 20, lc); sMusic = UiKit.DarkSlider(p, new Vector2(120, 20), 330, Settings.Music, v => { Settings.Music = v; RefreshValues(); }); valMusic = Val(p, 20);
+        lblAmb = Row(p, -40, lc); sAmb = UiKit.DarkSlider(p, new Vector2(120, -40), 330, Settings.Ambience, v => { Settings.Ambience = v; RefreshValues(); }); valAmb = Val(p, -40);
 
-        secLang = UiKit.Section(box, new Vector2(L, -134), W);
-        // chọn ngôn ngữ dạng 2 nửa liền nhau
-        var segRoot = UiKit.NewRect(box, "Language");
-        UiKit.Center(segRoot, new Vector2(120, -184), new Vector2(420, 52));
-        var segBg = UiKit.Img(segRoot, "Back", UiArt.Panel, new Color(0.03f, 0.05f, 0.07f));
-        segBg.type = Image.Type.Sliced;
-        UiKit.Stretch(segBg.rectTransform, 0);
-        var segEdge = UiKit.Img(segRoot, "Edge", UiArt.FrameThin, new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.5f));
-        segEdge.type = Image.Type.Sliced;
-        UiKit.Stretch(segEdge.rectTransform, 0);
-        segEdge.raycastTarget = false;
-        segVi = Seg(segRoot, -1, () => Loc.Set(Lang.VI), out btnVi);
-        segEn = Seg(segRoot, 1, () => Loc.Set(Lang.EN), out btnEn);
-        var langLbl = Row(box, -184, lc);
-        langLbl.text = "";
-        lblLangRow = langLbl;
+        // ---- tab 1: HIỂN THỊ ----
+        p = (RectTransform)pages[1].transform;
+        lblMode = Row(p, 140, lc); valMode = Picker(p, 140, () => StepMode(-1), () => StepMode(1));
+        lblRes = Row(p, 84, lc); valRes = Picker(p, 84, () => StepRes(-1), () => StepRes(1));
+        var ar = UiKit.NewRect(p, "Apply");
+        UiKit.Center(ar, new Vector2(120, 30), new Vector2(220, 46));
+        applyGroup = ar.gameObject.AddComponent<CanvasGroup>();
+        btnApply = UiKit.DarkButton(ar, "Apply Button", Vector2.zero, new Vector2(220, 46), true, ApplyDisplay, 19);
+        lblVsync = Row(p, -34, lc); swVsync = UiKit.Switch(p, new Vector2(0, -34), Settings.VSync, v => { Settings.VSync = v; RefreshValues(); }); stVsync = State(p, -34);
+        lblFpsCap = Row(p, -90, lc); valFpsCap = Picker(p, -90, () => { Settings.FpsCapIndex--; RefreshValues(); }, () => { Settings.FpsCapIndex++; RefreshValues(); });
+        fpsCapGroup = valFpsCap.transform.parent.gameObject.AddComponent<CanvasGroup>();
+        lblShowFps = Row(p, -146, lc); swShowFps = UiKit.Switch(p, new Vector2(0, -146), Settings.ShowFps, v => { Settings.ShowFps = v; RefreshValues(); }); stShowFps = State(p, -146);
+        displayHint = UiKit.Txt(p, "Hint", 16, new Color(0.62f, 0.66f, 0.74f), TextAnchor.MiddleCenter, false);
+        UiKit.Center(displayHint.rectTransform, new Vector2(0, -200), new Vector2(720, 26));
 
-        // nút cuối bảng
+        // ---- tab 2: TRÒ CHƠI ----
+        p = (RectTransform)pages[2].transform;
+        lblDmg = Row(p, 140, lc); swDmg = UiKit.Switch(p, new Vector2(0, 140), Settings.DamageNumbers, v => { Settings.DamageNumbers = v; RefreshValues(); }); stDmg = State(p, 140);
+        lblShake = Row(p, 84, lc); swShake = UiKit.Switch(p, new Vector2(0, 84), Settings.Shake, v => { Settings.Shake = v; RefreshValues(); }); stShake = State(p, 84);
+        lblFocus = Row(p, 28, lc); swFocus = UiKit.Switch(p, new Vector2(0, 28), Settings.PauseOnFocusLost, v => { Settings.PauseOnFocusLost = v; RefreshValues(); }); stFocus = State(p, 28);
+        lblLangRow = Row(p, -40, lc);
+        var lang = SegGroup(p, new Vector2(120, -40), new Vector2(420, 52));
+        segVi = SegPart(lang, 0, 2, () => Loc.Set(Lang.VI), out btnVi);
+        segEn = SegPart(lang, 1, 2, () => Loc.Set(Lang.EN), out btnEn);
+
+        // ---- nút cuối bảng ----
         var pr = UiKit.NewRect(box, "Pause Buttons");
         UiKit.Center(pr, new Vector2(0, -292), new Vector2(780, 80));
         pauseRow = pr.gameObject;
@@ -416,10 +452,14 @@ public class Menus : MonoBehaviour
         backRow = br.gameObject;
         btnBack = UiKit.DarkButton(br, "Back", Vector2.zero, new Vector2(300, 64), true, CloseSettings, 22);
 
+        // ---- bộ đếm FPS góc phải trên (dưới số quái hạ / phế liệu của HUD) ----
+        fpsText = UiKit.Txt(root, "FPS", 16, new Color(0.6f, 1f, 0.7f), TextAnchor.MiddleRight, true, true);
+        UiKit.Anchor(fpsText.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-26, -128), new Vector2(200, 26));
+        fpsText.raycastTarget = false;
+
+        ShowTab(0);
         settings.SetActive(false);
     }
-
-    Text lblLangRow;
 
     static Text Row(RectTransform box, float y, Color c)
     {
@@ -442,11 +482,27 @@ public class Menus : MonoBehaviour
         return t;
     }
 
-    static Image Seg(RectTransform parent, int side, System.Action onClick, out Text label)
+    // Nền tối viền vàng cho một nhóm nút liền nhau (tab, chọn ngôn ngữ)
+    static RectTransform SegGroup(RectTransform parent, Vector2 pos, Vector2 size)
     {
-        var img = UiKit.Img(parent, side < 0 ? "VI" : "EN", UiArt.GoldButton, Color.white);
+        var r = UiKit.NewRect(parent, "Segments");
+        UiKit.Center(r, pos, size);
+        var bg = UiKit.Img(r, "Back", UiArt.Panel, new Color(0.03f, 0.05f, 0.07f));
+        bg.type = Image.Type.Sliced;
+        UiKit.Stretch(bg.rectTransform, 0);
+        var edge = UiKit.Img(r, "Edge", UiArt.FrameThin, new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, 0.5f));
+        edge.type = Image.Type.Sliced;
+        UiKit.Stretch(edge.rectTransform, 0);
+        edge.raycastTarget = false;
+        return r;
+    }
+
+    // Ô thứ index trong count ô của nhóm; ô đang chọn = nền vàng (đổi màu trong RefreshValues)
+    static Image SegPart(RectTransform parent, int index, int count, System.Action onClick, out Text label)
+    {
+        var img = UiKit.Img(parent, "Segment " + index, UiArt.GoldButton, Color.white);
         img.type = Image.Type.Sliced;
-        UiKit.Anchor(img.rectTransform, new Vector2(side < 0 ? 0f : 0.5f, 0f), new Vector2(side < 0 ? 0.5f : 1f, 1f), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+        UiKit.Anchor(img.rectTransform, new Vector2((float)index / count, 0f), new Vector2((float)(index + 1) / count, 1f), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
         img.rectTransform.offsetMin = new Vector2(4, 4); img.rectTransform.offsetMax = new Vector2(-4, -4);
         var b = img.gameObject.AddComponent<Button>();
         b.transition = Selectable.Transition.None;
@@ -454,6 +510,79 @@ public class Menus : MonoBehaviour
         label = UiKit.Txt(img.rectTransform, "Text", 21, UiKit.Ink, TextAnchor.MiddleCenter, true);
         UiKit.Stretch(label.rectTransform, 0);
         return img;
+    }
+
+    static void PaintSeg(Image img, Text label, bool on)
+    {
+        img.color = on ? Color.white : new Color(1f, 1f, 1f, 0f);
+        label.color = on ? UiKit.Ink : UiKit.TextDim;
+    }
+
+    // Ô chọn "<  giá trị  >" - trả về chữ hiển thị giá trị
+    static Text Picker(RectTransform parent, float y, System.Action prev, System.Action next)
+    {
+        var r = SegGroup(parent, new Vector2(120, y), new Vector2(330, 46));
+        r.name = "Picker";
+        UiKit.DarkButton(r, "Prev", new Vector2(-142, 0), new Vector2(42, 40), false, prev, 22).text = "<";
+        UiKit.DarkButton(r, "Next", new Vector2(142, 0), new Vector2(42, 40), false, next, 22).text = ">";
+        var t = UiKit.Txt(r, "Value", 19, UiKit.Cream, TextAnchor.MiddleCenter, true);
+        UiKit.Center(t.rectTransform, Vector2.zero, new Vector2(236, 40));
+        return t;
+    }
+
+    void ShowTab(int i)
+    {
+        tab = i;
+        for (int k = 0; k < 3; k++) pages[k].SetActive(k == i);
+        if (tabImg[0] != null && tabLabel[0] != null) RefreshValues();
+    }
+
+    // ---- Hiển thị: chọn trước, bấm ÁP DỤNG mới đổi (tránh màn hình nháy liên tục) ----
+    void StepMode(int dir)
+    {
+        int n = 3;
+        int m = ((int)pendMode + dir + n) % n;
+        if (m == (int)Settings.WindowMode.Exclusive && !Settings.ExclusiveSupported) m = (m + dir + n) % n;
+        pendMode = (Settings.WindowMode)m;
+        RefreshValues();
+    }
+
+    void StepRes(int dir)
+    {
+        if (resolutions == null || resolutions.Count == 0) return;
+        pendRes = Mathf.Clamp(pendRes + dir, 0, resolutions.Count - 1);
+        RefreshValues();
+    }
+
+    bool DisplayDirty()
+    {
+        return resolutions != null && resolutions.Count > 0 &&
+               (pendMode != Settings.CurrentWindowMode || resolutions[pendRes] != Settings.CurrentResolution);
+    }
+
+    void ApplyDisplay()
+    {
+        if (!DisplayDirty()) return;
+        Settings.ApplyDisplay(pendMode, resolutions[pendRes]);
+        RefreshValues();
+    }
+
+    // Đọc lại trạng thái màn hình thật (người chơi có thể đã bấm Alt+Enter)
+    void SyncDisplay()
+    {
+        pendMode = Settings.CurrentWindowMode;
+        resolutions = new List<Vector2Int>(Settings.Resolutions());
+        pendRes = Mathf.Max(0, resolutions.IndexOf(Settings.CurrentResolution));
+    }
+
+    string ModeName(Settings.WindowMode m)
+    {
+        switch (m)
+        {
+            case Settings.WindowMode.Exclusive: return Loc.T("Toàn màn hình (độc quyền)", "Exclusive fullscreen");
+            case Settings.WindowMode.Windowed: return Loc.T("Cửa sổ", "Windowed");
+            default: return Loc.T("Toàn màn hình", "Fullscreen");
+        }
     }
 
     void OpenSettings(bool fromMenu)
@@ -467,6 +596,10 @@ public class Menus : MonoBehaviour
         sAmb.SetValueWithoutNotify(Settings.Ambience);
         swDmg.Set(Settings.DamageNumbers, true);
         swShake.Set(Settings.Shake, true);
+        swFocus.Set(Settings.PauseOnFocusLost, true);
+        swVsync.Set(Settings.VSync, true);
+        swShowFps.Set(Settings.ShowFps, true);
+        SyncDisplay();
         settings.SetActive(true);
         Relabel();
     }
@@ -497,21 +630,58 @@ public class Menus : MonoBehaviour
         Run.WantMenu = true;
     }
 
+    // Rời cửa sổ game (Alt+Tab...) giữa trận -> tự mở bảng tạm dừng
+    void OnApplicationFocus(bool focused)
+    {
+        if (!focused && Settings.PauseOnFocusLost && Run.Playing && !Run.Paused && settings != null && !settings.activeSelf)
+            OpenPause();
+    }
+
+    void UpdateFps(float dt)
+    {
+        fpsText.gameObject.SetActive(Settings.ShowFps);
+        if (!Settings.ShowFps) return;
+        fpsFrames++;
+        fpsT += dt;
+        if (fpsT < 0.5f) return;
+        fpsText.text = Mathf.RoundToInt(fpsFrames / fpsT) + " FPS";
+        fpsFrames = 0;
+        fpsT = 0f;
+    }
+
     void RefreshValues()
     {
+        string on = Loc.T("BẬT", "ON"), off = Loc.T("TẮT", "OFF");
+        System.Action<Text, bool> St = (t, v) => { t.text = v ? on : off; t.color = v ? UiKit.Gold : UiKit.TextDim; };
+
+        for (int k = 0; k < 3; k++) PaintSeg(tabImg[k], tabLabel[k], k == tab);
+
+        // âm thanh
         valMaster.text = Mathf.RoundToInt(Settings.Master * 100f) + "%";
         valSfx.text = Mathf.RoundToInt(Settings.Sfx * 100f) + "%";
         valMusic.text = Mathf.RoundToInt(Settings.Music * 100f) + "%";
         valAmb.text = Mathf.RoundToInt(Settings.Ambience * 100f) + "%";
-        stDmg.text = Settings.DamageNumbers ? Loc.T("BẬT", "ON") : Loc.T("TẮT", "OFF");
-        stShake.text = Settings.Shake ? Loc.T("BẬT", "ON") : Loc.T("TẮT", "OFF");
-        stDmg.color = Settings.DamageNumbers ? UiKit.Gold : UiKit.TextDim;
-        stShake.color = Settings.Shake ? UiKit.Gold : UiKit.TextDim;
+
+        // hiển thị
+        valMode.text = ModeName(pendMode);
+        valRes.text = resolutions != null && resolutions.Count > 0 ? Settings.ResolutionLabel(resolutions[pendRes]) : "-";
+        bool dirty = DisplayDirty();
+        applyGroup.alpha = dirty ? 1f : 0.35f;
+        applyGroup.interactable = dirty;
+        St(stVsync, Settings.VSync);
+        int cap = Settings.FpsCaps[Settings.FpsCapIndex];
+        valFpsCap.text = cap > 0 ? cap + " FPS" : Loc.T("Không giới hạn", "Unlimited");
+        fpsCapGroup.alpha = Settings.VSync ? 0.4f : 1f;           // VSync bật thì giới hạn FPS không có tác dụng
+        fpsCapGroup.interactable = !Settings.VSync;
+        St(stShowFps, Settings.ShowFps);
+
+        // trò chơi
+        St(stDmg, Settings.DamageNumbers);
+        St(stShake, Settings.Shake);
+        St(stFocus, Settings.PauseOnFocusLost);
         bool vi = Loc.Current == Lang.VI;
-        segVi.color = vi ? Color.white : new Color(1f, 1f, 1f, 0f);
-        segEn.color = vi ? new Color(1f, 1f, 1f, 0f) : Color.white;
-        btnVi.color = vi ? UiKit.Ink : UiKit.TextDim;
-        btnEn.color = vi ? UiKit.TextDim : UiKit.Ink;
+        PaintSeg(segVi, btnVi, vi);
+        PaintSeg(segEn, btnEn, !vi);
     }
 
     // =====================================================================
@@ -828,6 +998,7 @@ public class Menus : MonoBehaviour
         }
 
         if (gameOver.activeSelf) UpdateGameOver(dt);
+        UpdateFps(dt);
     }
 
     void RelabelTip()
@@ -893,15 +1064,24 @@ public class Menus : MonoBehaviour
         // cài đặt
         setTitle.text = settingsFromMenu ? Loc.T("CÀI ĐẶT", "SETTINGS") : Loc.T("TẠM DỪNG", "PAUSED");
         setSub.text = settingsFromMenu ? "" : Loc.T("Trận đấu đang dừng  •  ", "Run paused  •  ") + Settings.FormatTime(Run.Clock) + "  •  " + Loc.T("Cấp ", "Lv ") + Run.Level;
-        secAudio.text = Loc.T("ÂM THANH", "AUDIO");
-        secDisplay.text = Loc.T("HIỂN THỊ", "DISPLAY");
-        secLang.text = Loc.T("NGÔN NGỮ", "LANGUAGE");
+        tabLabel[0].text = Loc.T("ÂM THANH", "AUDIO");
+        tabLabel[1].text = Loc.T("HIỂN THỊ", "DISPLAY");
+        tabLabel[2].text = Loc.T("TRÒ CHƠI", "GAMEPLAY");
         lblMaster.text = Loc.T("Âm lượng tổng", "Master volume");
         lblSfx.text = Loc.T("Hiệu ứng", "Sound effects");
         lblMusic.text = Loc.T("Nhạc nền", "Music");
         lblAmb.text = Loc.T("Âm thanh môi trường", "Ambience");
+        lblMode.text = Loc.T("Chế độ hiển thị", "Display mode");
+        lblRes.text = Loc.T("Độ phân giải", "Resolution");
+        btnApply.text = Loc.T("ÁP DỤNG", "APPLY");
+        lblVsync.text = "VSync";
+        lblFpsCap.text = Loc.T("Giới hạn FPS", "Frame rate limit");
+        lblShowFps.text = Loc.T("Hiện FPS", "Show FPS");
+        displayHint.text = Loc.T("<color=#F7D774>Alt + Enter</color>: chuyển nhanh toàn màn hình / cửa sổ",
+                                 "<color=#F7D774>Alt + Enter</color>: quick toggle fullscreen / windowed");
         lblDmg.text = Loc.T("Số sát thương", "Damage numbers");
         lblShake.text = Loc.T("Rung màn hình", "Screen shake");
+        lblFocus.text = Loc.T("Tạm dừng khi rời cửa sổ", "Pause when unfocused");
         lblLangRow.text = Loc.T("Ngôn ngữ", "Language");
         btnVi.text = "Tiếng Việt";
         btnVi.font = UiKit.FontVi;      // font Kenney không có dấu tiếng Việt

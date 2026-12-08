@@ -2,7 +2,8 @@ using UnityEngine;
 
 // =====================================================================
 //  SETTINGS.CS - cài đặt người chơi + thành tích, lưu bằng PlayerPrefs.
-//  (ngôn ngữ nằm ở Loc.cs)
+//  Gồm: âm lượng, hiển thị (cửa sổ, độ phân giải, VSync, FPS), tuỳ chọn chơi.
+//  (ngôn ngữ nằm ở Loc.cs, giao diện bảng cài đặt nằm ở UI/Menus.cs)
 // =====================================================================
 public static class Settings
 {
@@ -33,6 +34,120 @@ public static class Settings
 
     static void Notify() { if (Changed != null) Changed(); }
 
+    // =====================================================================
+    //  HIỂN THỊ & HIỆU NĂNG
+    //  - Chế độ cửa sổ + độ phân giải: Unity tự nhớ giữa các lần mở game
+    //    (kể cả khi người chơi bấm Alt+Enter), nên ta chỉ ĐỌC trạng thái hiện tại
+    //    từ Screen và GHI khi người chơi đổi - không lưu trùng vào PlayerPrefs.
+    //  - VSync, giới hạn FPS, hiện FPS, tự tạm dừng: lưu bằng PlayerPrefs.
+    // =====================================================================
+    public static readonly int[] FpsCaps = { 30, 60, 120, 144, 165, 240, 0 };   // 0 = không giới hạn
+    static bool vsync = true, showFps, pauseOnFocus = true;
+    static int fpsCap = 1;   // chỉ số trong FpsCaps (mặc định 60)
+    static bool frameLoaded;
+
+    static void LoadFrame()
+    {
+        if (frameLoaded) return;
+        frameLoaded = true;
+        vsync = PlayerPrefs.GetInt("rf.vsync", 1) == 1;
+        fpsCap = Mathf.Clamp(PlayerPrefs.GetInt("rf.fpscap", 1), 0, FpsCaps.Length - 1);
+        showFps = PlayerPrefs.GetInt("rf.showfps", 0) == 1;
+        pauseOnFocus = PlayerPrefs.GetInt("rf.focuspause", 1) == 1;
+    }
+
+    public static bool VSync { get { LoadFrame(); return vsync; } set { LoadFrame(); vsync = value; ApplyFrameRate(); Notify(); } }
+    public static int FpsCapIndex { get { LoadFrame(); return fpsCap; } set { LoadFrame(); fpsCap = (value % FpsCaps.Length + FpsCaps.Length) % FpsCaps.Length; ApplyFrameRate(); Notify(); } }
+    public static bool ShowFps { get { LoadFrame(); return showFps; } set { LoadFrame(); showFps = value; Notify(); } }
+    public static bool PauseOnFocusLost { get { LoadFrame(); return pauseOnFocus; } set { LoadFrame(); pauseOnFocus = value; Notify(); } }
+
+    // VSync bật -> khoá theo tần số màn hình (bỏ qua giới hạn FPS).
+    // VSync tắt -> dùng giới hạn FPS đã chọn (0 = chạy hết tốc lực).
+    public static void ApplyFrameRate()
+    {
+        LoadFrame();
+        QualitySettings.vSyncCount = vsync ? 1 : 0;
+        int cap = FpsCaps[fpsCap];
+        Application.targetFrameRate = vsync ? -1 : (cap > 0 ? cap : -1);
+    }
+
+    // ---- Chế độ cửa sổ ----
+    public enum WindowMode { Borderless = 0, Exclusive = 1, Windowed = 2 }
+
+    public static WindowMode CurrentWindowMode
+    {
+        get
+        {
+            switch (Screen.fullScreenMode)
+            {
+                case FullScreenMode.ExclusiveFullScreen: return WindowMode.Exclusive;
+                case FullScreenMode.Windowed: return WindowMode.Windowed;
+                default: return WindowMode.Borderless;
+            }
+        }
+    }
+
+    // Chế độ "toàn màn hình độc quyền" chỉ có trên Windows
+    public static bool ExclusiveSupported { get { return Application.platform == RuntimePlatform.WindowsPlayer || Application.platform == RuntimePlatform.WindowsEditor; } }
+
+    static FullScreenMode ToUnity(WindowMode m)
+    {
+        switch (m)
+        {
+            case WindowMode.Exclusive: return FullScreenMode.ExclusiveFullScreen;
+            case WindowMode.Windowed: return FullScreenMode.Windowed;
+            default: return FullScreenMode.FullScreenWindow;
+        }
+    }
+
+    // ---- Độ phân giải ----
+    static readonly System.Collections.Generic.List<Vector2Int> resList = new System.Collections.Generic.List<Vector2Int>();
+
+    // Danh sách độ phân giải màn hình hỗ trợ (không trùng, nhỏ -> lớn, tối thiểu 800x600)
+    public static System.Collections.Generic.List<Vector2Int> Resolutions()
+    {
+        resList.Clear();
+        foreach (var r in Screen.resolutions)
+        {
+            var v = new Vector2Int(r.width, r.height);
+            if (v.x < 800 || v.y < 600 || resList.Contains(v)) continue;
+            resList.Add(v);
+        }
+        var cur = CurrentResolution;
+        if (!resList.Contains(cur)) resList.Add(cur);
+        resList.Sort((a, b) => a.x != b.x ? a.x.CompareTo(b.x) : a.y.CompareTo(b.y));
+        return resList;
+    }
+
+    public static Vector2Int CurrentResolution { get { return new Vector2Int(Screen.width, Screen.height); } }
+
+    public static void ApplyDisplay(WindowMode mode, Vector2Int res)
+    {
+        if (mode == WindowMode.Exclusive && !ExclusiveSupported) mode = WindowMode.Borderless;
+        Screen.SetResolution(res.x, res.y, ToUnity(mode));
+    }
+
+    // "1920 x 1080  (16:9)"
+    public static string ResolutionLabel(Vector2Int r)
+    {
+        return r.x + " x " + r.y + "  (" + AspectName(r.x, r.y) + ")";
+    }
+
+    public static string AspectName(int w, int h)
+    {
+        float a = (float)w / h;
+        if (Mathf.Abs(a - 16f / 9f) < 0.02f) return "16:9";
+        if (Mathf.Abs(a - 16f / 10f) < 0.02f) return "16:10";
+        if (Mathf.Abs(a - 4f / 3f) < 0.02f) return "4:3";
+        if (Mathf.Abs(a - 5f / 4f) < 0.02f) return "5:4";
+        if (Mathf.Abs(a - 32f / 9f) < 0.03f) return "32:9";
+        if (a > 2.3f && a < 2.45f) return "21:9";
+        int g = Gcd(w, h);
+        return (w / g) + ":" + (h / g);
+    }
+
+    static int Gcd(int a, int b) { while (b != 0) { int t = a % b; a = b; b = t; } return a; }
+
     // Ghi xuống đĩa (gọi khi đóng bảng cài đặt)
     public static void Save()
     {
@@ -43,6 +158,11 @@ public static class Settings
         PlayerPrefs.SetFloat("rf.ambience", ambience);
         PlayerPrefs.SetInt("rf.dmgnum", damageNumbers ? 1 : 0);
         PlayerPrefs.SetInt("rf.shake", shake ? 1 : 0);
+        LoadFrame();
+        PlayerPrefs.SetInt("rf.vsync", vsync ? 1 : 0);
+        PlayerPrefs.SetInt("rf.fpscap", fpsCap);
+        PlayerPrefs.SetInt("rf.showfps", showFps ? 1 : 0);
+        PlayerPrefs.SetInt("rf.focuspause", pauseOnFocus ? 1 : 0);
         PlayerPrefs.Save();
     }
 
