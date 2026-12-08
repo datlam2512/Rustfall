@@ -92,6 +92,8 @@ public static class Run
     public static bool WantRestart;
     public static bool WantMenu;     // kèm WantRestart: quay về menu chính
     public static bool Paused;       // đang mở bảng Tạm dừng / Cài đặt
+    public static bool Victory;      // sống sót tới giờ sơ tán
+    public const float WinTime = 900f;   // 15 phút = thắng (sơ tán)
     public static float Clock;       // số giây đã sống sót
     public static int Kills;
     public static int Level = 1;
@@ -104,6 +106,9 @@ public static class Run
     public static event System.Action OnBegin;
     public static event System.Action OnEnd;
     public static event System.Action OnLevelUp;
+    public static event System.Action OnBonusPick;     // rương: chọn thêm 1 thẻ mà không lên cấp
+
+    public static void GrantBonusPick() { if (OnBonusPick != null) OnBonusPick(); }
 
     // Game đang thật sự chạy (không menu, không thua, không đóng băng)
     public static bool Active { get { return Playing && !Frozen && !Paused; } }
@@ -113,10 +118,10 @@ public static class Run
 
     public static void Reset()
     {
-        Playing = false; HoldStart = false; Over = false; Frozen = false; WantRestart = false; WantMenu = false; Paused = false;
+        Playing = false; HoldStart = false; Over = false; Frozen = false; WantRestart = false; WantMenu = false; Paused = false; Victory = false;
         Clock = 0f; Kills = 0; Level = 1; Energy = 0f; EnergyNeeded = 5f;
         Scrap = 0; Reward = 0; StartWeapon = "blaster";
-        OnBegin = null; OnEnd = null; OnLevelUp = null;
+        OnBegin = null; OnEnd = null; OnLevelUp = null; OnBonusPick = null;
     }
 
     public static void Begin()
@@ -140,7 +145,7 @@ public static class Run
     public static float NeededFor(int level)
     {
         float l = level - 1;
-        return 5f + 2.6f * l + 0.55f * Mathf.Pow(l, 1.5f);
+        return 6f + 3.6f * l + 0.9f * Mathf.Pow(l, 1.5f);   // quái đông hơn -> cần nhiều năng lượng hơn để không bật thẻ liên tục
     }
 
     public static void AddEnergy(float amount)

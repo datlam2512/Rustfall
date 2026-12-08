@@ -60,6 +60,8 @@ public class GameUI : MonoBehaviour
         flash.raycastTarget = false;
 
         Run.OnLevelUp += OnLevelUp;
+        Run.OnBonusPick += OnBonusPick;
+        Director.Announced += OnAnnounce;
         Run.OnEnd += OnEnd;
         Loc.Changed += Relabel;
         Upgrades.Changed += RebuildSlots;
@@ -72,6 +74,7 @@ public class GameUI : MonoBehaviour
         Loc.Changed -= Relabel;
         Upgrades.Changed -= RebuildSlots;
         Fx.Flash -= OnFlash;
+        Director.Announced -= OnAnnounce;
     }
 
     void OnFlash(Color c, float strength)
@@ -100,6 +103,8 @@ public class GameUI : MonoBehaviour
         UiKit.Anchor(timeText.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -28), new Vector2(300, 56));
         zoneText = UiKit.Txt(hud, "Zone", 20, UiKit.TextDim, TextAnchor.UpperCenter, false);
         UiKit.Anchor(zoneText.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -84), new Vector2(500, 30));
+        BuildBanner();
+        BuildBossBar();
 
         killText = UiKit.Txt(hud, "Kills", 26, UiKit.Cream, TextAnchor.UpperRight, true);
         UiKit.Anchor(killText.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-26, -32), new Vector2(300, 36));
@@ -191,6 +196,7 @@ public class GameUI : MonoBehaviour
         float want = Run.InMenu ? 0f : Run.Over ? 0.25f : 1f;
         hudGroup.alpha = Mathf.MoveTowards(hudGroup.alpha, want, dt * 3f);
         if (!Run.InMenu) UpdateHud();
+        UpdateBanner(dt);
 
         if (levelPanel.activeSelf) { if (!Run.Paused) UpdateCards(); }
         else if (pending > 0 && Run.Playing && !Run.Paused) ShowLevelUp();
@@ -207,7 +213,9 @@ public class GameUI : MonoBehaviour
         var pl = Player.Instance;
         UiKit.FillRect(xpFill.rectTransform, Run.Energy / Run.EnergyNeeded, 3f);
         levelText.text = Loc.T("Cấp ", "Lv ") + Run.Level;
-        timeText.text = Settings.FormatTime(Run.Clock);
+        // đồng hồ + mục tiêu sơ tán
+        timeText.text = Settings.FormatTime(Run.Clock) + "<size=26><color=#8C93A3>  / " + Settings.FormatTime(Run.WinTime) + "</color></size>";
+        UpdateBossBar();
         killText.text = Loc.T("Hạ gục  ", "Kills  ") + Run.Kills;
         scrapText.text = Loc.T("Phế liệu  ", "Scrap  ") + Run.Scrap;
         if (pl != null)
@@ -341,6 +349,93 @@ public class GameUI : MonoBehaviour
 
     void OnLevelUp() { pending++; }
 
+    // Rương: thêm 1 lượt chọn thẻ (tiêu đề khác để người chơi biết đây là phần thưởng)
+    bool bonusPick;
+    void OnBonusPick() { pending++; bonusPick = true; }
+
+    // =====================================================================
+    //  BIỂU NGỮ SỰ KIỆN (bầy quái, tinh anh, trùm...)
+    // =====================================================================
+    RectTransform banner;
+    CanvasGroup bannerGroup;
+    Text bannerText;
+    Image bannerLine;
+    float bannerT;
+
+    void BuildBanner()
+    {
+        banner = UiKit.NewRect(hud, "Banner");
+        UiKit.Anchor(banner, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -190), new Vector2(1100, 70));
+        bannerGroup = banner.gameObject.AddComponent<CanvasGroup>();
+        bannerGroup.alpha = 0f;
+        bannerGroup.blocksRaycasts = false;
+        var back = UiKit.Img(banner, "Back", UiArt.White, new Color(0.02f, 0.03f, 0.05f, 0.75f));
+        UiKit.Stretch(back.rectTransform, 0);
+        back.raycastTarget = false;
+        bannerLine = UiKit.Img(banner, "Line", UiArt.White, UiKit.Gold);
+        UiKit.Anchor(bannerLine.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), Vector2.zero, new Vector2(0, 3));
+        bannerLine.raycastTarget = false;
+        var top = UiKit.Img(banner, "Line Top", UiArt.White, UiKit.Gold);
+        UiKit.Anchor(top.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), Vector2.zero, new Vector2(0, 3));
+        top.raycastTarget = false;
+        bannerLine.gameObject.AddComponent<BannerLineSync>().other = top;
+        bannerText = UiKit.Txt(banner, "Text", 34, Color.white, TextAnchor.MiddleCenter, true);
+        UiKit.Stretch(bannerText.rectTransform, 0);
+        bannerText.gameObject.AddComponent<Shadow>().effectColor = new Color(0, 0, 0, 0.8f);
+    }
+
+    void OnAnnounce(string text, Color c)
+    {
+        bannerText.text = text;
+        bannerText.color = c;
+        bannerLine.color = c;
+        bannerT = 3f;
+    }
+
+    void UpdateBanner(float dt)
+    {
+        if (bannerT <= 0f) { bannerGroup.alpha = 0f; return; }
+        if (!Run.Paused && !Run.Frozen) bannerT -= dt;
+        float a = Mathf.Clamp01(Mathf.Min((3f - bannerT) / 0.2f, bannerT / 0.5f));
+        bannerGroup.alpha = a;
+        float s = 1f + Mathf.Max(0f, 0.2f - (3f - bannerT)) * 1.5f;     // bật vào
+        banner.localScale = new Vector3(s, s, 1f);
+    }
+
+    // =====================================================================
+    //  THANH MÁU TRÙM
+    // =====================================================================
+    RectTransform bossBar;
+    Image bossFill;
+    Text bossName;
+
+    void BuildBossBar()
+    {
+        bossBar = UiKit.NewRect(hud, "Boss Bar");
+        UiKit.Anchor(bossBar, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 60), new Vector2(760, 64));
+        bossName = UiKit.Txt(bossBar, "Name", 24, new Color(1f, 0.55f, 0.75f), TextAnchor.UpperCenter, true);
+        UiKit.Anchor(bossName.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), Vector2.zero, new Vector2(0, 30));
+        bossName.gameObject.AddComponent<Shadow>().effectColor = new Color(0, 0, 0, 0.8f);
+        var back = UiKit.Img(bossBar, "Back", UiKit.Sk(skin != null ? skin.uiBarBack : null, UiArt.Panel), new Color(0.1f, 0.05f, 0.08f, 0.9f));
+        UiKit.Slice(back, 1f);
+        if (back.type != Image.Type.Sliced) back.type = Image.Type.Sliced;
+        UiKit.Anchor(back.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), Vector2.zero, new Vector2(0, 28));
+        bossFill = UiKit.Img(back.rectTransform, "Fill", UiKit.Sk(skin != null ? skin.uiHpFill : null, UiArt.White), new Color(0.95f, 0.35f, 0.6f));
+        UiKit.Slice(bossFill, 1f);
+        UiKit.FillRect(bossFill.rectTransform, 1f, 3f);
+        bossBar.gameObject.SetActive(false);
+    }
+
+    void UpdateBossBar()
+    {
+        var b = Director.Boss;
+        bool on = b != null && b.alive;
+        if (bossBar.gameObject.activeSelf != on) bossBar.gameObject.SetActive(on);
+        if (!on) return;
+        bossName.text = Director.BossName + "  <size=18><color=#C9A0B8>" + Mathf.CeilToInt(b.hp) + " / " + Mathf.CeilToInt(b.maxHp) + "</color></size>";
+        UiKit.FillRect(bossFill.rectTransform, b.hp / b.maxHp, 3f);
+    }
+
     void OnEnd()
     {
         levelPanel.SetActive(false);
@@ -356,7 +451,10 @@ public class GameUI : MonoBehaviour
         levelPanel.SetActive(true);
         shownAt = Time.unscaledTime;
         bool evo = offer.Exists(d => d.kind == UpKind.Evolution);
-        levelTitle.text = evo ? Loc.T("TIẾN HOÁ SẴN SÀNG!", "EVOLUTION READY!") : Loc.T("LÊN CẤP!", "LEVEL UP!");
+        levelTitle.text = evo ? Loc.T("TIẾN HOÁ SẴN SÀNG!", "EVOLUTION READY!")
+                        : bonusPick ? Loc.T("RƯƠNG TIẾP TẾ!", "SUPPLY CHEST!")
+                        : Loc.T("LÊN CẤP!", "LEVEL UP!");
+        bonusPick = false;
         levelTitle.color = evo ? UiKit.Purple : UiKit.Gold;
         Sfx.Play(evo ? Snd.Evolve : Snd.LevelUp);
         FillCards();
@@ -462,4 +560,13 @@ public class GameUI : MonoBehaviour
         offer = null;
         Run.Frozen = false;
     }
+}
+
+// Giữ vạch trên của biểu ngữ cùng màu với vạch dưới
+public class BannerLineSync : MonoBehaviour
+{
+    public Image other;
+    Image self;
+    void Awake() { self = GetComponent<Image>(); }
+    void LateUpdate() { if (other != null && self != null) other.color = self.color; }
 }

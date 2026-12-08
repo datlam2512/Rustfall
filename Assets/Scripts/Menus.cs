@@ -61,6 +61,7 @@ public class Menus : MonoBehaviour
     Color gradeColor;
     Biome deathBiome;
     float glitchT;
+    Image goVig;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void Reg()
@@ -526,6 +527,7 @@ public class Menus : MonoBehaviour
         var dim = UiKit.Img(g, "Dim", UiArt.White, new Color(0.02f, 0.01f, 0.02f, 0.86f));
         UiKit.Stretch(dim.rectTransform, 0);
         var vig = UiKit.Img(g, "Red Vignette", UiArt.Vignette, new Color(0.55f, 0.03f, 0.06f, 0.5f));
+        goVig = vig;
         UiKit.Stretch(vig.rectTransform, 0);
         vig.raycastTarget = false;
         var scan = UiKit.Img(g, "Scanlines", UiArt.Scanlines, new Color(0f, 0f, 0f, 0.18f));
@@ -622,7 +624,7 @@ public class Menus : MonoBehaviour
         foreach (var id in Upgrades.Owned) if (Upgrades.IsEvolved(id)) evolvedCount++;
 
         // Đánh giá trận: thời gian + quái hạ + cấp + tiến hoá
-        float score = Run.Clock / 60f * 8f + Run.Kills / 40f + Run.Level * 1.5f + evolvedCount * 6f;
+        float score = Run.Clock / 60f * 8f + Run.Kills / 40f + Run.Level * 1.5f + evolvedCount * 6f + (Run.Victory ? 25f : 0f);
         if (score >= 100f) { grade = "S"; gradeColor = new Color(1f, 0.8f, 0.3f); }
         else if (score >= 70f) { grade = "A"; gradeColor = new Color(0.75f, 0.55f, 1f); }
         else if (score >= 45f) { grade = "B"; gradeColor = new Color(0.45f, 0.85f, 1f); }
@@ -634,18 +636,23 @@ public class Menus : MonoBehaviour
         overT = 0f;
         gameOver.SetActive(true);
         FillOver();
-        Sfx.Play(Snd.GameOver);
-        World.Shake(0.5f);
+        Sfx.Play(Run.Victory ? Snd.Evolve : Snd.GameOver);
+        if (!Run.Victory) World.Shake(0.5f);
     }
 
     void FillOver()
     {
-        goTitle.text = goTitleR.text = goTitleC.text = Loc.T("TÍN HIỆU ĐÃ MẤT", "SIGNAL LOST");
+        bool win = Run.Victory;
+        goTitle.text = goTitleR.text = goTitleC.text = win ? Loc.T("SƠ TÁN THÀNH CÔNG", "EVACUATION COMPLETE") : Loc.T("TÍN HIỆU ĐÃ MẤT", "SIGNAL LOST");
+        goVig.color = win ? new Color(0.05f, 0.45f, 0.35f, 0.5f) : new Color(0.55f, 0.03f, 0.06f, 0.5f);
         var pl = Player.Instance;
         string tier = Upgrades.TierName(Upgrades.Tier);
         string who = (pl != null ? pl.BaseName : "R-01") + (tier != "" ? " • " + tier : "");
-        goSub.text = Loc.T(who + " ngừng hoạt động tại <b>" + World.BiomeNameLocalized(deathBiome) + "</b> sau <b>" + Settings.FormatTime(Run.Clock) + "</b>",
-                           who + " went offline in the <b>" + World.BiomeNameLocalized(deathBiome) + "</b> after <b>" + Settings.FormatTime(Run.Clock) + "</b>");
+        goSub.text = win
+            ? Loc.T(who + " cầm cự đủ <b>" + Settings.FormatTime(Run.Clock) + "</b> và được tàu sơ tán đưa về căn cứ <color=#F7D774>(+50 phế liệu)</color>",
+                    who + " held out for <b>" + Settings.FormatTime(Run.Clock) + "</b> and was evacuated to base <color=#F7D774>(+50 scrap)</color>")
+            : Loc.T(who + " ngừng hoạt động tại <b>" + World.BiomeNameLocalized(deathBiome) + "</b> sau <b>" + Settings.FormatTime(Run.Clock) + "</b>",
+                    who + " went offline in the <b>" + World.BiomeNameLocalized(deathBiome) + "</b> after <b>" + Settings.FormatTime(Run.Clock) + "</b>");
         goLogHead.text = Loc.T(">  NHẬT KÝ HỘP ĐEN  //  " + (pl != null ? pl.BaseName : "R-01"), ">  BLACK BOX LOG  //  " + (pl != null ? pl.BaseName : "R-01"));
         logLabel[0].text = Loc.T("> Thời gian hoạt động", "> Uptime");
         logLabel[1].text = Loc.T("> Cấp độ đạt được", "> Level reached");
@@ -728,7 +735,7 @@ public class Menus : MonoBehaviour
         goTitleC.rectTransform.anchoredPosition = new Vector2(Random.Range(-j, j), Random.Range(-j * 0.3f, j * 0.3f));
         goTitleRt.anchoredPosition = new Vector2(glitch ? Random.Range(-6f, 6f) : 0f, 380f);
         float k = Mathf.Clamp01(overT / 0.35f);
-        goTitle.color = new Color(1f, 0.92f, 0.9f, k);
+        goTitle.color = Run.Victory ? new Color(0.85f, 1f, 0.92f, k) : new Color(1f, 0.92f, 0.9f, k);
 
         // nhật ký chạy từng dòng, số đếm dần
         float[] targets = { Run.Clock, Run.Level, Run.Kills, reward, evolvedCount };

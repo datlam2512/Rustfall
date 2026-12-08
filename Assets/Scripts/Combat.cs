@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 
 // =====================================================================
@@ -13,7 +13,8 @@ public class EnemyType
     public string id;
     public float hp, speed, damage, radius, xp;
     public Color color;
-    public int look;            // 0 = bò sát, 1 = chạy nhanh, 2 = to xác
+    public int look;            // 0 bò sát, 1 chạy nhanh, 2 to xác, 3 phun axit, 4 tự nổ, 5 trùm Mẹ Bầy
+    public int ai;              // 0 lao vào, 1 giữ khoảng cách + bắn, 2 lao tới rồi tự nổ, 3 trùm
 }
 
 public class Enemy
@@ -30,7 +31,11 @@ public class Enemy
     public readonly System.Collections.Generic.List<float> legBase = new System.Collections.Generic.List<float>();
     public Vector2 pos, knock;
     public float hp, maxHp, flash, radius, damage, xp, slowT;
-    public bool alive, elite;
+    public bool alive, elite, boss;
+    public float aiT, aiT2;        // bộ đếm cho hành vi riêng (bắn, nổ, triệu hồi, lao húc)
+    public int aiState;
+    public Vector2 aiDir;
+    public SpriteRenderer warn;    // vòng / vạch cảnh báo (tự nổ, lao húc)
 }
 
 [DefaultExecutionOrder(-50)]   // chạy trước vũ khí -> lưới tìm quái luôn mới
@@ -39,12 +44,30 @@ public class Director : MonoBehaviour
     public static Director I;
     public static readonly List<Enemy> Alive = new List<Enemy>();
 
-    public const int MaxAlive = 230;
-    public static EnemyType Crawler, Runner, Brute;
+    public const int MaxAlive = 320;
+    public static EnemyType Crawler, Runner, Brute, Spitter, Bomber, Queen;
+    public static Enemy Boss;                 // trùm đang sống (HUD hiện thanh máu)
+    public static string BossName { get { return Loc.T("MẸ BẦY", "HIVE QUEEN"); } }
+
+    // Báo sự kiện lên HUD (biểu ngữ giữa màn hình)
+    public static event System.Action<string, Color> Announced;
+    static void Announce(string vi, string en, Color c) { if (Announced != null) Announced(Loc.T(vi, en), c); Sfx.Play(Snd.LevelUp, 0.6f); }
 
     readonly Dictionary<EnemyType, Stack<Enemy>> pool = new Dictionary<EnemyType, Stack<Enemy>>();
     Transform container;
-    float spawnAcc, swarmTimer = 55f, eliteTimer = 120f;
+    float spawnAcc, eliteTimer = 75f, breather;
+    int bossLevel;
+
+    // ---- Dòng thời gian sự kiện (phút) - tạo nhịp căng / nghỉ, không nhàm chán ----
+    class Ev { public float at; public System.Action run; public bool done; }
+    readonly List<Ev> timeline = new List<Ev>();
+    int tideLeft; float tideAcc; Vector2 tideFrom;
+    bool warned14;
+
+    // ---- Đạn của quái (phun axit) ----
+    class Shot { public Transform t; public Vector2 pos, vel; public float dmg, life; }
+    readonly List<Shot> shots = new List<Shot>();
+    readonly Stack<Shot> shotPool = new Stack<Shot>();
 
     // ---- Lưới chia ô để tìm quái gần một điểm thật nhanh ----
     const float Cell = 2f;
@@ -66,9 +89,44 @@ public class Director : MonoBehaviour
         usedCells.Clear();
         container = Boot.New("Enemies").transform;
 
-        Crawler = new EnemyType { id = "crawler", hp = 10, speed = 1.9f, damage = 5, radius = 0.34f, xp = 1, color = new Color(0.62f, 0.32f, 0.86f), look = 0 };   // quái nhỏ: nhỏ hơn robot rõ rệt
+        Crawler = new EnemyType { id = "crawler", hp = 10, speed = 2.15f, damage = 6, radius = 0.34f, xp = 1, color = new Color(0.62f, 0.32f, 0.86f), look = 0 };   // quái nhỏ: nhỏ hơn robot rõ rệt
         Runner = new EnemyType { id = "runner", hp = 7, speed = 3.3f, damage = 4, radius = 0.30f, xp = 1, color = new Color(0.95f, 0.36f, 0.30f), look = 1 };
-        Brute = new EnemyType { id = "brute", hp = 60, speed = 1.3f, damage = 12, radius = 0.75f, xp = 5, color = new Color(0.27f, 0.42f, 0.24f), look = 2 };   // xanh rêu đậm (đầm lầy)
+        Brute = new EnemyType { id = "brute", hp = 70, speed = 1.3f, damage = 12, radius = 0.62f, xp = 5, color = new Color(0.27f, 0.42f, 0.24f), look = 2 };   // xanh rêu đậm (đầm lầy)
+        Spitter = new EnemyType { id = "spitter", hp = 18, speed = 1.7f, damage = 6, radius = 0.38f, xp = 3, color = new Color(0.62f, 0.72f, 0.2f), look = 3, ai = 1 };
+        Bomber = new EnemyType { id = "bomber", hp = 12, speed = 3.1f, damage = 24, radius = 0.36f, xp = 2, color = new Color(0.95f, 0.5f, 0.15f), look = 4, ai = 2 };
+        Queen = new EnemyType { id = "queen", hp = 1400, speed = 1.05f, damage = 20, radius = 1.35f, xp = 120, color = new Color(0.55f, 0.18f, 0.45f), look = 5, ai = 3 };
+        Boss = null;
+        BuildTimeline();
+    }
+
+    // Kịch bản 15 phút: mỗi 30-60 giây có 1 sự kiện, phút 5 và 10 có trùm, phút 15 sơ tán
+    void BuildTimeline()
+    {
+        Color warnC = new Color(1f, 0.55f, 0.3f), purple = new Color(0.8f, 0.55f, 1f), gold = new Color(1f, 0.82f, 0.35f);
+        System.Action<float, System.Action> at = (m, a) => timeline.Add(new Ev { at = m * 60f, run = a });
+        at(0.5f, () => { Announce("BẦY QUÁI ĐANG VÂY!", "THE SWARM SURROUNDS YOU!", warnC); Ring(Crawler, 14); });
+        at(1.0f, () => { Announce("ĐÀN SĂN MỒI LAO TỚI!", "HUNTER PACK INCOMING!", warnC); Pack(Runner, 9); });
+        at(1.5f, () => { Ring(Crawler, 18); Pack(Runner, 5); });
+        at(2.0f, () => { Announce("QUÁI TINH ANH XUẤT HIỆN", "AN ELITE APPEARS", gold); SpawnOne(Brute, true); Pack(Crawler, 8); });
+        at(2.5f, () => { Announce("QUÁI PHUN AXIT! ĐỪNG ĐỨNG YÊN", "ACID SPITTERS! KEEP MOVING", new Color(0.7f, 1f, 0.3f)); Pack(Spitter, 4); });
+        at(3.0f, () => { Announce("THUỶ TRIỀU QUÁI TỪ HANG!", "A TIDE POURS FROM THE NEST!", warnC); Tide(40); });
+        at(3.5f, () => { Ring(Crawler, 24); Pack(Spitter, 3); });
+        at(4.0f, () => { Announce("QUÁI TỰ NỔ! GIỮ KHOẢNG CÁCH", "BOMBERS! KEEP YOUR DISTANCE", new Color(1f, 0.6f, 0.2f)); Pack(Bomber, 6); });
+        at(4.5f, () => { SpawnOne(Brute, true); Pack(Runner, 10); });
+        at(5.0f, () => SpawnBoss());
+        at(6.0f, () => { Announce("THUỶ TRIỀU QUÁI TỪ HANG!", "A TIDE POURS FROM THE NEST!", warnC); Tide(55); });
+        at(6.5f, () => { Ring(Crawler, 26); Pack(Bomber, 6); });
+        at(7.0f, () => { Announce("HAI QUÁI TINH ANH!", "TWIN ELITES!", gold); SpawnOne(Brute, true); SpawnOne(Brute, true); });
+        at(7.5f, () => { Pack(Spitter, 6); Pack(Runner, 12); });
+        at(8.0f, () => { Announce("BÃO BẦY ĐÀN!", "SWARM STORM!", warnC); Tide(70); Ring(Crawler, 20); });
+        at(8.5f, () => { Pack(Bomber, 10); });
+        at(9.0f, () => { Announce("ĐÀN SĂN MỒI KHỔNG LỒ!", "MASSIVE HUNTER PACK!", warnC); Pack(Runner, 20); SpawnOne(Brute, true); });
+        at(10.0f, () => SpawnBoss());
+        at(11.0f, () => { Tide(80); Pack(Spitter, 8); });
+        at(11.5f, () => { Announce("BA QUÁI TINH ANH!", "TRIPLE ELITES!", gold); SpawnOne(Brute, true); SpawnOne(Brute, true); SpawnOne(Brute, true); });
+        at(12.0f, () => { Ring(Crawler, 32); Pack(Bomber, 12); });
+        at(13.0f, () => { Announce("CƠN THỊNH NỘ CỦA HÀNH TINH!", "THE PLANET IS ENRAGED!", purple); Tide(100); Pack(Runner, 20); });
+        at(14.0f, () => { Pack(Spitter, 10); Pack(Bomber, 12); SpawnOne(Brute, true); SpawnOne(Brute, true); });
     }
 
     void OnDestroy()
@@ -83,6 +141,8 @@ public class Director : MonoBehaviour
         RebuildGrid();
         Spawn(dt);
         Move(dt);
+        UpdateShots(dt);
+        CheckVictory();
     }
 
     // =====================================================================
@@ -91,48 +151,130 @@ public class Director : MonoBehaviour
     void Spawn(float dt)
     {
         float min = Run.Clock / 60f;
-        // ---- Cân bằng: số quái mỗi giây tăng nhanh 5 phút đầu, sau đó chậm lại ----
-        float rate = Mathf.Min(0.7f + min * 0.7f + Mathf.Max(0f, min - 5f) * 0.3f, 8.5f);
+
+        // ---- sự kiện theo dòng thời gian ----
+        foreach (var ev in timeline)
+            if (!ev.done && Run.Clock >= ev.at)
+            {
+                ev.done = true;
+                if (Run.Clock - ev.at > 5f) continue;      // bị tua qua (phím F7) -> bỏ, không dồn mọi đợt vào 1 lúc
+                ev.run(); breather = Mathf.Max(breather, 6f);
+            }
+
+        // ---- thuỷ triều: quái tuôn ra liên tục từ 1 hướng ----
+        if (tideLeft > 0)
+        {
+            tideAcc += 9f * dt;
+            while (tideAcc >= 1f && tideLeft > 0 && Alive.Count < MaxAlive)
+            {
+                tideAcc -= 1f; tideLeft--;
+                Create(tideLeft % 7 == 0 ? Runner : Crawler, tideFrom + Random.insideUnitCircle * 2f, false);
+            }
+        }
+
+        // ---- sinh quái liên tục: tăng nhanh 5 phút đầu, sau sự kiện lớn thì nghỉ một chút ----
+        breather -= dt;
+        float rate = Mathf.Min(2.2f + min * 1.6f + Mathf.Max(0f, min - 5f) * 0.6f, 16f);   // đông hơn ngay từ đầu để luôn có áp lực
+        if (breather > 0f) rate *= 0.5f;          // nhịp nghỉ sau đợt lớn
+        if (Boss != null) rate *= 0.55f;           // đánh trùm: bớt quái thường
         if (Alive.Count < MaxAlive)
         {
             spawnAcc += rate * dt;
             while (spawnAcc >= 1f) { spawnAcc -= 1f; SpawnOne(PickType(min), false); }
         }
 
-        swarmTimer -= dt;                                          // đợt bầy đàn vây quanh
-        if (swarmTimer <= 0f)
+        // ---- sau phút 5: quái tinh anh định kỳ ----
+        if (min >= 5f)
         {
-            swarmTimer = 60f;
-            int n = Mathf.Min(12 + (int)(min * 3f), 36);
-            Vector2 c = Player.Instance.transform.position;
-            for (int i = 0; i < n && Alive.Count < MaxAlive; i++)
-            {
-                float a = i * Mathf.PI * 2f / n;
-                Vector2 p = c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * 13f;
-                if (World.IsFree(p, 0.5f)) Create(Crawler, p, false);
-            }
+            eliteTimer -= dt;
+            if (eliteTimer <= 0f) { eliteTimer = 75f; SpawnOne(Brute, true); }
         }
 
-        eliteTimer -= dt;                                          // quái tinh anh
-        if (eliteTimer <= 0f)
+        if (!warned14 && Run.Clock >= Run.WinTime - 30f)
         {
-            eliteTimer = min >= 5f ? 75f : 105f;               // sau phút 5 tinh anh dày hơn
-            SpawnOne(Brute, true);
+            warned14 = true;
+            Announce("TÀU SƠ TÁN SẮP ĐẾN - CẦM CỰ 30 GIÂY!", "EVAC SHIP INBOUND - HOLD ON 30 SECONDS!", new Color(0.5f, 1f, 0.8f));
         }
+    }
+
+    void CheckVictory()
+    {
+        if (Run.Clock < Run.WinTime || Run.Over) return;
+        Run.Victory = true;
+        Run.Scrap += 50;                            // thưởng sơ tán thành công
+        Run.End();
     }
 
     EnemyType PickType(float min)
     {
-        // phút 0-1: bò sát | 1-2.5: + chạy nhanh | 2.5+: + to xác, tỉ lệ to xác tăng dần
-        float wc = Mathf.Max(0.45f, 1f - min * 0.06f);
+        // phút 0-1: bò sát | 1+: chạy nhanh | 2.5+: to xác, phun axit | 4+: tự nổ
+        float wc = Mathf.Max(0.4f, 1f - min * 0.06f);
         float wr = min >= 1f ? Mathf.Min(0.35f + min * 0.05f, 0.7f) : 0f;
-        float wb = min >= 2.5f ? Mathf.Min(0.12f + (min - 2.5f) * 0.04f, 0.45f) : 0f;
-        float r = Random.value * (wc + wr + wb);
-        if (r < wc) return Crawler;
-        if (r < wc + wr) return Runner;
-        return Brute;
+        float wb = min >= 2.5f ? Mathf.Min(0.05f + (min - 2.5f) * 0.015f, 0.18f) : 0f;   // to xác: ít nhưng đáng gờm
+        float ws = min >= 2.5f ? Mathf.Min(0.08f + (min - 2.5f) * 0.02f, 0.25f) : 0f;
+        float wx = min >= 4f ? Mathf.Min(0.08f + (min - 4f) * 0.02f, 0.25f) : 0f;
+        float r = Random.value * (wc + wr + wb + ws + wx);
+        if ((r -= wc) < 0f) return Crawler;
+        if ((r -= wr) < 0f) return Runner;
+        if ((r -= wb) < 0f) return Brute;
+        if ((r -= ws) < 0f) return Spitter;
+        return Bomber;
     }
 
+    // Vòng vây quanh robot
+    void Ring(EnemyType type, int n)
+    {
+        Vector2 c = Player.Instance.transform.position;
+        for (int i = 0; i < n && Alive.Count < MaxAlive; i++)
+        {
+            float a = i * Mathf.PI * 2f / n;
+            Vector2 p = c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * 13f;
+            if (World.IsFree(p, 0.5f)) Create(type, p, false);
+        }
+    }
+
+    // Một đàn túm tụm lao tới từ 1 hướng
+    void Pack(EnemyType type, int n)
+    {
+        Vector2 c = Player.Instance.transform.position;
+        float a = Random.Range(0f, Mathf.PI * 2f);
+        Vector2 center = c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * 15f;
+        for (int i = 0; i < n && Alive.Count < MaxAlive; i++)
+        {
+            Vector2 p = center + Random.insideUnitCircle * 2.2f;
+            if (!World.IsFree(p, 0.4f)) p = World.SpawnPointAround(c, 13f, 17f);
+            Create(type, p, false);
+        }
+    }
+
+    // Thuỷ triều: quái tuôn ra từ hang gần nhất trong vài giây
+    void Tide(int n)
+    {
+        Vector2 c = Player.Instance.transform.position;
+        Vector2 nest = NearestNest(c);
+        tideFrom = (nest - c).magnitude < 26f && (nest - c).magnitude > 8f ? nest : World.SpawnPointAround(c, 14f, 16f);
+        tideLeft += n;
+    }
+
+    public void DevSpawnBoss() { SpawnBoss(); }
+
+    void SpawnBoss()
+    {
+        if (Boss != null) return;
+        bossLevel++;
+        Vector2 c = Player.Instance.transform.position;
+        Vector2 p = World.SpawnPointAround(c, 11f, 13f);
+        Announce("MẸ BẦY ĐÃ THỨC GIẤC!", "THE HIVE QUEEN AWAKENS!", new Color(1f, 0.35f, 0.5f));
+        World.Shake(0.6f);
+        var e = Create(Queen, p, false);
+        e.boss = true;
+        // máu trùm không nhân theo thời gian như quái thường (sẽ quá trâu) - phút 5 ~2400, phút 10 ~6200
+        e.maxHp = e.hp = Queen.hp * (1f + Run.Clock / 60f * 0.14f) * (bossLevel == 1 ? 1f : 2.2f);
+        e.damage *= bossLevel == 1 ? 1f : 1.4f;
+        e.aiT = 4f; e.aiT2 = 6f; e.aiState = 0;
+        Boss = e;
+        breather = 0f;
+    }
     void SpawnOne(EnemyType type, bool elite)
     {
         Vector2 pp = Player.Instance.transform.position;
@@ -164,16 +306,19 @@ public class Director : MonoBehaviour
         if (!pool.TryGetValue(type, out st)) { st = new Stack<Enemy>(); pool[type] = st; }
         Enemy e = st.Count > 0 ? st.Pop() : Build(type);
         float m = Run.Clock / 60f;
-        float scale = 1f + m * 0.3f + m * m * 0.015f;               // máu tăng theo thời gian (10 phút ~ x5.5)
+        float scale = 1f + m * 0.36f + m * m * 0.016f;               // máu tăng theo thời gian (10 phút ~ x5.5)
         e.elite = elite;
         e.maxHp = e.hp = type.hp * scale * (elite ? 14f : 1f);
-        e.damage = type.damage * (elite ? 1.6f : 1f) * (1f + m * 0.06f);   // đánh đau dần
-        e.radius = type.radius * (elite ? 1.7f : 1f);
+        e.damage = type.damage * (elite ? 1.6f : 1f) * (1f + m * 0.045f);   // đánh đau dần
+        e.radius = type.radius * (elite ? 1.35f : 1f);   // tinh anh to vừa phải, không che màn hình
         e.xp = type.xp * (elite ? 8f : 1f) * (1f + m * 0.08f);              // rơi nhiều năng lượng hơn về cuối
         e.pos = pos;
         e.knock = Vector2.zero;
         e.flash = 0f;
         e.slowT = 0f;
+        e.boss = false;
+        e.aiT = Random.Range(0.8f, 2.2f); e.aiT2 = 0f; e.aiState = 0;
+        if (e.warn != null) e.warn.gameObject.SetActive(false);
         e.alive = true;
         e.t.position = pos;
         e.t.localScale = Vector3.one * (elite ? 1.7f : 1f);
@@ -276,7 +421,7 @@ public class Director : MonoBehaviour
                 P("Pupil", Art.Square, Color.black, new Vector2(0.18f, 0f), new Vector2(0.016f, 0.06f), 10, 0f);
                 break;
 
-            default: // TO XÁC: giáp xác lớn, mai nhiều lớp, sừng ngà, gai lưng, đốm phát quang
+            case 2: // TO XÁC: giáp xác lớn, mai nhiều lớp, sừng ngà, gai lưng, đốm phát quang
                 Leg(new Vector2(0.32f, 0.62f), new Vector2(0.14f, 0.36f), 20f);
                 Leg(new Vector2(0.32f, -0.62f), new Vector2(0.14f, 0.36f), -20f);
                 Leg(new Vector2(-0.3f, 0.62f), new Vector2(0.14f, 0.36f), -20f);
@@ -301,6 +446,59 @@ public class Director : MonoBehaviour
                 P("Eye Glow", Art.Glow, new Color(1f, 0.3f, 0.2f, 0.55f), new Vector2(0.62f, 0f), new Vector2(0.42f, 0.42f), 10, 0f);
                 P("Eye L", Art.Circle, eyeCol, new Vector2(0.62f, 0.1f), Vector2.one * 0.09f, 11, 0f);
                 P("Eye R", Art.Circle, eyeCol, new Vector2(0.62f, -0.1f), Vector2.one * 0.09f, 11, 0f);
+                break;
+
+            case 3: // PHUN AXIT: túi khí phồng màu vàng xanh, vòi phun phía trước, 4 chân ngắn
+                Leg(new Vector2(0.1f, 0.22f), new Vector2(0.05f, 0.22f), -20f);
+                Leg(new Vector2(0.1f, -0.22f), new Vector2(0.05f, 0.22f), 20f);
+                Leg(new Vector2(-0.12f, 0.22f), new Vector2(0.05f, 0.22f), 20f);
+                Leg(new Vector2(-0.12f, -0.22f), new Vector2(0.05f, 0.22f), -20f);
+                P("Outline", Art.Circle, outline, new Vector2(-0.04f, 0f), new Vector2(0.62f, 0.56f), 7, 0f);
+                e.body = P("Sac", Art.Circle, c, new Vector2(-0.04f, 0f), new Vector2(0.55f, 0.49f), 8, 0f);
+                P("Sac Glow", Art.Glow, new Color(0.8f, 1f, 0.3f, 0.5f), new Vector2(-0.08f, 0f), new Vector2(0.42f, 0.38f), 9, 0f);
+                P("Spot 1", Art.Circle, dark, new Vector2(-0.16f, 0.1f), Vector2.one * 0.08f, 9, 0f);
+                P("Spot 2", Art.Circle, dark, new Vector2(-0.2f, -0.08f), Vector2.one * 0.06f, 9, 0f);
+                P("Shine", Art.Circle, shine, new Vector2(-0.1f, 0.12f), new Vector2(0.2f, 0.08f), 9, 0f);
+                P("Nozzle", Art.Square, outline, new Vector2(0.27f, 0f), new Vector2(0.16f, 0.1f), 9, 0f);
+                P("Nozzle Tip", Art.Circle, new Color(0.8f, 1f, 0.4f), new Vector2(0.35f, 0f), Vector2.one * 0.07f, 10, 0f);
+                P("Eye", Art.Circle, eyeCol, new Vector2(0.16f, 0f), Vector2.one * 0.06f, 10, 0f);
+                break;
+
+            case 4: // TỰ NỔ: bọ cam có lõi phát sáng, vỏ nứt, 4 chân nhỏ
+                Leg(new Vector2(0.08f, 0.2f), new Vector2(0.045f, 0.22f), -25f);
+                Leg(new Vector2(0.08f, -0.2f), new Vector2(0.045f, 0.22f), 25f);
+                Leg(new Vector2(-0.1f, 0.2f), new Vector2(0.045f, 0.22f), 25f);
+                Leg(new Vector2(-0.1f, -0.2f), new Vector2(0.045f, 0.22f), -25f);
+                P("Outline", Art.Circle, outline, Vector2.zero, new Vector2(0.58f, 0.54f), 7, 0f);
+                e.body = P("Shell", Art.Circle, c, Vector2.zero, new Vector2(0.51f, 0.47f), 8, 0f);
+                P("Core Glow", Art.Glow, new Color(1f, 0.85f, 0.3f, 0.9f), Vector2.zero, new Vector2(0.5f, 0.5f), 9, 0f);
+                P("Core", Art.Circle, new Color(1f, 0.95f, 0.6f), Vector2.zero, Vector2.one * 0.14f, 9, 0f);
+                P("Crack 1", Art.Square, outline, new Vector2(-0.08f, 0.08f), new Vector2(0.2f, 0.025f), 9, 40f);
+                P("Crack 2", Art.Square, outline, new Vector2(-0.06f, -0.1f), new Vector2(0.18f, 0.025f), 9, -35f);
+                P("Eye L", Art.Circle, Color.black, new Vector2(0.2f, 0.06f), Vector2.one * 0.05f, 10, 0f);
+                P("Eye R", Art.Circle, Color.black, new Vector2(0.2f, -0.06f), Vector2.one * 0.05f, 10, 0f);
+                break;
+
+            default: // TRÙM MẸ BẦY: bụng trứng phát sáng, ngực giáp, vương miện gai, 6 chân dài
+                for (int i = 0; i < 3; i++)
+                {
+                    float x = 0.02f + i * 0.1f;
+                    float splay = (i - 1) * 28f;
+                    Leg(new Vector2(x, 0.2f), new Vector2(0.035f, 0.3f), -splay);
+                    Leg(new Vector2(x, -0.2f), new Vector2(0.035f, 0.3f), splay);
+                }
+                P("Abdomen Outline", Art.Circle, outline, new Vector2(-0.18f, 0f), new Vector2(0.5f, 0.4f), 7, 0f);
+                P("Abdomen", Art.Circle, dark, new Vector2(-0.18f, 0f), new Vector2(0.45f, 0.35f), 8, 0f);
+                for (int i = 0; i < 4; i++)
+                    P("Egg Glow", Art.Glow, new Color(1f, 0.45f, 0.8f, 0.8f), new Vector2(-0.28f + (i % 2) * 0.1f, (i / 2 - 0.5f) * 0.14f), Vector2.one * 0.1f, 9, 0f);
+                P("Thorax Outline", Art.Circle, outline, new Vector2(0.08f, 0f), new Vector2(0.3f, 0.3f), 8, 0f);
+                e.body = P("Thorax", Art.Circle, c, new Vector2(0.08f, 0f), new Vector2(0.26f, 0.26f), 9, 0f);
+                P("Shine", Art.Circle, shine, new Vector2(0.05f, 0.05f), new Vector2(0.12f, 0.05f), 10, 0f);
+                P("Head", Art.Circle, dark, new Vector2(0.24f, 0f), new Vector2(0.15f, 0.17f), 10, 0f);
+                for (int i = -2; i <= 2; i++)
+                    P("Crown", Art.Triangle, new Color(1f, 0.75f, 0.9f), new Vector2(0.27f, i * 0.035f), new Vector2(0.04f, 0.09f), 11, -90f + i * 18f);
+                for (int i = 0; i < 4; i++)
+                    P("Eye", Art.Circle, eyeCol, new Vector2(0.28f, (i - 1.5f) * 0.03f), Vector2.one * 0.025f, 11, 0f);
                 break;
         }
         e.baseColor = c;
@@ -397,7 +595,64 @@ public class Director : MonoBehaviour
             float dps;
             float slow = World.HazardAt(e.pos, out dps);
             if (e.slowT > 0f) { slow *= 0.65f; e.slowT -= dt; }
-            Vector2 step = dir * e.type.speed * slow * dt;
+            // ---- hành vi riêng từng loại ----
+            Vector2 moveDir = dir;
+            float spd = e.type.speed;
+            switch (e.type.ai)
+            {
+                case 1: // PHUN AXIT: giữ khoảng cách 5-7.5 ô, đi vòng, bắn cầu axit
+                    if (d < 5f) moveDir = -dir * 0.6f;
+                    else if (d < 7.5f) moveDir = new Vector2(-dir.y, dir.x) * 0.5f;
+                    e.aiT -= dt;
+                    if (e.aiT <= 0f && d < 10f) { e.aiT = 2.3f; Shoot(e.pos + dir * e.radius, dir, 5.5f, e.damage); }
+                    break;
+                case 2: // TỰ NỔ: lao tới, sát robot thì đứng lại nhấp nháy rồi nổ
+                    if (e.aiState == 0)
+                    {
+                        if (d < 1.9f) { e.aiState = 1; e.aiT = 0.75f; Warn(e, true); }
+                    }
+                    else
+                    {
+                        moveDir = Vector2.zero;
+                        e.aiT -= dt;
+                        float k = 1f - Mathf.Clamp01(e.aiT / 0.75f);
+                        e.warn.transform.localScale = Vector3.one * Mathf.Lerp(0.6f, BomberRadius * 2f, k) / e.t.localScale.x;
+                        e.warn.color = new Color(1f, 0.25f, 0.15f, 0.35f + 0.5f * Mathf.Abs(Mathf.Sin(Time.time * 30f)));
+                        e.flash = Mathf.Repeat(Time.time * 8f, 1f) < 0.5f ? 0.05f : 0f;
+                        if (e.aiT <= 0f) { boomQueue.Add(e); }
+                    }
+                    break;
+                case 3: // TRÙM: triệu hồi đàn con + lao húc có cảnh báo
+                    e.aiT -= dt;
+                    if (e.aiT <= 0f)
+                    {
+                        e.aiT = 7f;
+                        Fx.Ring(e.pos, 0.5f, 3.5f, new Color(0.9f, 0.4f, 0.8f, 0.9f), 0.5f);
+                        for (int s2 = 0; s2 < 5 && Alive.Count < MaxAlive; s2++)
+                            Create(Crawler, e.pos + Random.insideUnitCircle * 2.2f, false);
+                    }
+                    if (e.aiState == 0)
+                    {
+                        e.aiT2 -= dt;
+                        if (e.aiT2 <= 0f && d < 13f) { e.aiState = 1; e.aiT2 = 0.9f; e.aiDir = dir; Warn(e, false); }
+                    }
+                    else if (e.aiState == 1)
+                    {
+                        moveDir = Vector2.zero;
+                        e.aiT2 -= dt;
+                        e.warn.color = new Color(1f, 0.2f, 0.2f, 0.25f + 0.35f * Mathf.Abs(Mathf.Sin(Time.time * 20f)));
+                        if (e.aiT2 <= 0f) { e.aiState = 2; e.aiT2 = 0.6f; e.warn.gameObject.SetActive(false); Sfx.Play(Snd.Missile); World.Shake(0.15f); }
+                    }
+                    else
+                    {
+                        moveDir = e.aiDir;
+                        spd = 11f;
+                        e.aiT2 -= dt;
+                        if (e.aiT2 <= 0f) { e.aiState = 0; e.aiT2 = Random.Range(5f, 7f); }
+                    }
+                    break;
+            }
+            Vector2 step = moveDir * spd * slow * dt;
 
             // đẩy nhau ra để bầy quái không chồng lên một chỗ
             Vector2 sep = Vector2.zero;
@@ -419,7 +674,8 @@ public class Director : MonoBehaviour
             if (e.topDown)
             {
                 // quay đầu theo hướng đi + chân bước luân phiên
-                float want = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
+                Vector2 face = (e.type.ai == 3 && e.aiState > 0) ? e.aiDir : dir;
+                float want = Mathf.Atan2(face.y, face.x) * Mathf.Rad2Deg;
                 float curA = e.visual.localEulerAngles.z;
                 e.visual.localRotation = Quaternion.Euler(0f, 0f, Mathf.MoveTowardsAngle(curA, want, 360f * dt));
                 float phase = (Time.time + i * 0.37f) * (8f + e.type.speed * 3f);
@@ -439,11 +695,100 @@ public class Director : MonoBehaviour
             if (e.flash > 0f) { e.flash -= dt; e.body.color = e.monster ? new Color(1f, 0.45f, 0.45f) : Color.white; }
             else e.body.color = e.baseColor;
 
-            if (d < e.radius + pl.Radius && pl.Hurt(e.damage) && pl.S.thorns > 0f)
+            if (e.type.ai != 2 && d < e.radius + pl.Radius && pl.Hurt(e.damage) && pl.S.thorns > 0f)
             {
                 // Giáp Gai Điện: phản sát thương + tia điện nhỏ
                 Fx.Bolt(pp, e.pos, new Color(1f, 0.85f, 0.4f));
                 Hit(e, pl.S.thorns * pl.S.damage, -dir, 6f);
+            }
+        }
+
+        // quái tự nổ: xử lý sau vòng lặp để không làm hỏng danh sách đang duyệt
+        for (int b = 0; b < boomQueue.Count; b++) Detonate(boomQueue[b]);
+        boomQueue.Clear();
+    }
+
+    const float BomberRadius = 1.9f;
+    readonly List<Enemy> boomQueue = new List<Enemy>();
+
+    // Vòng cảnh báo (tự nổ) hoặc vạch cảnh báo hướng lao (trùm)
+    static void Warn(Enemy e, bool ring)
+    {
+        if (e.warn == null)
+            e.warn = Art.Put(e.t, "Warn", ring ? Art.Ring : Art.Square, new Color(1f, 0.25f, 0.2f, 0.5f), Vector2.zero, Vector2.one, 5);
+        e.warn.gameObject.SetActive(true);
+        if (ring)
+        {
+            e.warn.transform.localPosition = Vector3.zero;
+            e.warn.transform.localRotation = Quaternion.identity;
+        }
+        else
+        {
+            float len = 9f;
+            e.warn.transform.localPosition = (Vector3)(e.aiDir * len * 0.5f) / e.t.localScale.x;
+            e.warn.transform.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(e.aiDir.y, e.aiDir.x) * Mathf.Rad2Deg);
+            e.warn.transform.localScale = new Vector3(len, e.radius * 1.6f, 1f) / e.t.localScale.x;
+        }
+    }
+
+    void Detonate(Enemy e)
+    {
+        if (!e.alive) return;
+        var pl = Player.Instance;
+        Fx.Boom(e.pos, BomberRadius);
+        Fx.Sparks(e.pos, new Color(1f, 0.6f, 0.2f), 10);
+        World.Shake(0.25f);
+        Sfx.Play(Snd.Explode);
+        if (pl != null && (e.pos - (Vector2)pl.transform.position).magnitude < BomberRadius + pl.Radius) pl.Hurt(e.damage);
+        // nổ trúng cả quái xung quanh
+        Query(e.pos, BomberRadius, tmp);
+        foreach (var o in tmp.ToArray())
+            if (o != e && (o.pos - e.pos).sqrMagnitude < BomberRadius * BomberRadius) Hit(o, 25f, (o.pos - e.pos).normalized, 6f);
+        if (e.warn != null) e.warn.gameObject.SetActive(false);
+        Kill(e);
+    }
+
+    // =====================================================================
+    //  Đạn axit của quái
+    // =====================================================================
+    void Shoot(Vector2 from, Vector2 dir, float speed, float dmg)
+    {
+        Shot s = shotPool.Count > 0 ? shotPool.Pop() : null;
+        if (s == null)
+        {
+            s = new Shot { t = Boot.New("Acid", container).transform };
+            Art.Put(s.t, "Glow", Art.Glow, new Color(0.6f, 1f, 0.25f, 0.6f), Vector2.zero, Vector2.one * 0.75f, 26);
+            Art.Put(s.t, "Core", Art.Circle, new Color(0.8f, 1f, 0.4f), Vector2.zero, Vector2.one * 0.24f, 27);
+        }
+        s.pos = from; s.vel = dir * speed; s.dmg = dmg; s.life = 3f;
+        s.t.position = from;
+        s.t.gameObject.SetActive(true);
+        shots.Add(s);
+        Sfx.Play(Snd.Zap, 0.4f);
+    }
+
+    void UpdateShots(float dt)
+    {
+        var pl = Player.Instance;
+        Vector2 pp = pl.transform.position;
+        for (int i = shots.Count - 1; i >= 0; i--)
+        {
+            var s = shots[i];
+            s.pos += s.vel * dt;
+            s.life -= dt;
+            s.t.position = s.pos;
+            bool dead = s.life <= 0f || !World.IsFree(s.pos, 0.05f);
+            if (!dead && (s.pos - pp).sqrMagnitude < (pl.Radius + 0.18f) * (pl.Radius + 0.18f))
+            {
+                pl.Hurt(s.dmg);
+                dead = true;
+            }
+            if (dead)
+            {
+                Fx.Burst(s.pos, new Color(0.7f, 1f, 0.3f), 0.8f);
+                s.t.gameObject.SetActive(false);
+                shotPool.Push(s);
+                shots.RemoveAt(i);
             }
         }
     }
@@ -459,7 +804,7 @@ public class Director : MonoBehaviour
         if (crit) dmg *= 2f;
         e.hp -= dmg;
         e.flash = 0.08f;
-        e.knock += knockDir * (e.elite ? knock * 0.15f : knock);
+        e.knock += knockDir * (e.boss ? knock * 0.03f : e.elite ? knock * 0.15f : knock);
         Fx.Number(e.pos + new Vector2(0f, e.radius + 0.2f), dmg, crit);
         if (Random.value < 0.35f) Fx.Sparks(e.pos, e.fxColor, 2);
         Sfx.Play(Snd.Hit);
@@ -498,11 +843,29 @@ public class Director : MonoBehaviour
         // rơi đồ
         Loot.Drop(e.pos, Loot.Energy, e.xp);
         float r = Random.value;
-        if (e.elite)
+        if (e.boss)
         {
+            // hạ trùm: rương (thẻ thưởng), hồi máu, nam châm, phế liệu + vài giây yên bình
+            if (I != null)
+            {
+                for (int c = 0; c < I.bossLevel; c++) Loot.Drop(e.pos + Random.insideUnitCircle * 0.8f, Loot.Chest, 0f);
+                I.breather = 12f;
+            }
+            Loot.Drop(e.pos + Vector2.right * 1f, Loot.Heal, 50f);
+            Loot.Drop(e.pos + Vector2.left * 1f, Loot.Magnet, 0f);
+            Loot.Drop(e.pos + Vector2.down * 1f, Loot.Scrap, 25f);
+            Fx.Ring(e.pos, 0.5f, 7f, new Color(1f, 0.5f, 0.8f, 0.9f), 0.7f);
+            Fx.ScreenFlash(new Color(1f, 0.6f, 0.8f), 0.6f);
+            World.Shake(0.7f);
+            Announce("MẸ BẦY ĐÃ BỊ TIÊU DIỆT!", "THE HIVE QUEEN IS DOWN!", new Color(1f, 0.82f, 0.35f));
+            if (Boss == e) Boss = null;
+        }
+        else if (e.elite)
+        {
+            // tinh anh: rương thẻ thưởng + pin + phế liệu
+            Loot.Drop(e.pos + Vector2.up * 0.6f, Loot.Chest, 0f);
             Loot.Drop(e.pos + Vector2.right * 0.6f, Loot.Heal, 30f);
             Loot.Drop(e.pos + Vector2.left * 0.6f, Loot.Scrap, 10f);
-            Loot.Drop(e.pos + Vector2.up * 0.6f, Loot.Magnet, 0f);
         }
         else if (r < 0.06f) Loot.Drop(e.pos, Loot.Scrap, 1f);
         else if (r < 0.075f) Loot.Drop(e.pos, Loot.Heal, 15f);
@@ -577,14 +940,14 @@ public class Director : MonoBehaviour
 // =====================================================================
 public class Loot : MonoBehaviour
 {
-    public const int Energy = 0, Scrap = 1, Heal = 2, Magnet = 3;
+    public const int Energy = 0, Scrap = 1, Heal = 2, Magnet = 3, Chest = 4;
     public static float MagnetMul = 1f;    // vũ khí tiến hoá có thể tăng tầm hút
 
     class Item { public Transform t; public SpriteRenderer sr; public Vector2 pos; public int kind; public float value, speed; public bool flying; }
 
     static Loot I;
     readonly List<Item> items = new List<Item>();
-    readonly Stack<Item>[] pool = { new Stack<Item>(), new Stack<Item>(), new Stack<Item>(), new Stack<Item>() };
+    readonly Stack<Item>[] pool = { new Stack<Item>(), new Stack<Item>(), new Stack<Item>(), new Stack<Item>(), new Stack<Item>() };
     Transform container;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -629,7 +992,7 @@ public class Loot : MonoBehaviour
     Item Build(int kind)
     {
         var it = new Item { kind = kind };
-        it.t = Boot.New(kind == Energy ? "Energy" : kind == Scrap ? "Scrap" : kind == Heal ? "Battery" : "Magnet", container).transform;
+        it.t = Boot.New(kind == Energy ? "Energy" : kind == Scrap ? "Scrap" : kind == Heal ? "Battery" : kind == Chest ? "Chest" : "Magnet", container).transform;
         switch (kind)
         {
             case Energy:
@@ -647,6 +1010,15 @@ public class Loot : MonoBehaviour
                 Art.Put(it.t, "Plus H", Art.Square, Color.white, Vector2.zero, new Vector2(0.2f, 0.06f), 6);
                 Art.Put(it.t, "Plus V", Art.Square, Color.white, Vector2.zero, new Vector2(0.06f, 0.2f), 6);
                 break;
+            case Chest:
+                // rương vàng: mở ra được chọn thêm 1 thẻ nâng cấp
+                Art.Put(it.t, "Glow", Art.Glow, new Color(1f, 0.82f, 0.35f, 0.6f), Vector2.zero, Vector2.one * 2.2f, 4);
+                Art.Put(it.t, "Ring", Art.ThinRing, new Color(1f, 0.85f, 0.4f, 0.8f), Vector2.zero, Vector2.one * 1.2f, 4);
+                it.sr = Art.Put(it.t, "Box", Art.Square, new Color(0.55f, 0.3f, 0.6f), new Vector2(0f, -0.05f), new Vector2(0.62f, 0.44f), 5);
+                Art.Put(it.t, "Lid", Art.Square, new Color(0.7f, 0.42f, 0.78f), new Vector2(0f, 0.2f), new Vector2(0.66f, 0.16f), 6);
+                Art.Put(it.t, "Band", Art.Square, new Color(1f, 0.82f, 0.35f), new Vector2(0f, 0.05f), new Vector2(0.12f, 0.6f), 7);
+                Art.Put(it.t, "Lock", Art.Diamond, new Color(1f, 0.92f, 0.6f), new Vector2(0f, 0.05f), Vector2.one * 0.16f, 8);
+                break;
             default:
                 Art.Put(it.t, "Glow", Art.Glow, new Color(1f, 0.4f, 0.4f, 0.35f), Vector2.zero, Vector2.one * 1.1f, 4);
                 it.sr = Art.Put(it.t, "U", Art.Ring, new Color(0.95f, 0.3f, 0.3f), Vector2.zero, Vector2.one * 0.5f, 5);
@@ -662,7 +1034,7 @@ public class Loot : MonoBehaviour
         float dt = Time.deltaTime;
         var pl = Player.Instance;
         Vector2 pp = pl.transform.position;
-        float magnet = pl.S.magnet * MagnetMul;
+        float magnet = pl.S.magnet * MagnetMul + 0.8f;   // +0.8: đỡ phải chạy lòng vòng nhặt năng lượng
         for (int i = items.Count - 1; i >= 0; i--)
         {
             var it = items[i];
@@ -687,6 +1059,12 @@ public class Loot : MonoBehaviour
             case Scrap: Run.Scrap += Mathf.RoundToInt(it.value); Sfx.Play(Snd.Pickup, 1.4f); break;
             case Heal: pl.Heal(it.value); Sfx.Play(Snd.Heal); Fx.Burst(pl.transform.position, new Color(0.4f, 1f, 0.5f), 1.6f); break;
             case Magnet: foreach (var o in items) o.flying = true; Sfx.Play(Snd.Heal); break;
+            case Chest:
+                Fx.Label((Vector2)pl.transform.position + new Vector2(0f, 1.2f), Loc.T("RƯƠNG TIẾP TẾ!", "SUPPLY CHEST!"), new Color(1f, 0.85f, 0.4f), 1.2f);
+                Fx.Ring(pl.transform.position, 0.3f, 2.5f, new Color(1f, 0.85f, 0.4f, 0.9f), 0.4f);
+                Sfx.Play(Snd.Evolve);
+                Run.GrantBonusPick();
+                break;
         }
         it.t.gameObject.SetActive(false);
         pool[it.kind].Push(it);

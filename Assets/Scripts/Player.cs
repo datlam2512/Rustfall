@@ -259,9 +259,12 @@ public class Player : MonoBehaviour
             Sfx.Play(Snd.Block);
             return true;
         }
-        Hp -= dmg;
-        invuln = 0.5f;
+        // chống "chết oan": 1 đòn không bao giờ lấy quá 28% máu tối đa,
+        // và sau khi trúng có 0.7s bất tử để kịp chạy thoát khỏi đám đông
+        Hp -= Mathf.Min(dmg, S.maxHp * 0.28f);
+        invuln = 0.7f;
         Sfx.Play(Snd.Hurt);
+        World.Shake(0.12f);
         if (Hp <= 0f)
         {
             Hp = 0f;
@@ -308,7 +311,7 @@ public class Player : MonoBehaviour
     public void LevelUpHealNow()
     {
         if (LevelUpHeal <= 0f || Hp <= 0f) return;
-        Heal(S.maxHp * LevelUpHeal);
+        Heal(S.maxHp * LevelUpHeal * (Run.Level <= 5 ? 1f : 0.5f));   // về sau lên cấp dày -> hồi ít lại
         Fx.Burst(transform.position, new Color(0.4f, 1f, 0.55f), 2.4f);
     }
 

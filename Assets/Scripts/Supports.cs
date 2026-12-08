@@ -13,7 +13,7 @@ using UnityEngine.InputSystem;
 //     Nam châm, Gói năng lượng. HUD có mũi tên chỉ đường tới thùng gần nhất.
 //   - (Chỉ trong Editor) phím thử nghiệm: F1 lên cấp, F2 thả thùng, F3 tự huỷ,
 //     F4 tiến hoá nhanh (đưa vũ khí lên cấp 5 + nhận nâng cấp phụ cần thiết),
-//     F5 sinh mỗi loại quái 1 con quanh robot.
+//     F5 sinh mỗi loại quái 1 con quanh robot, F6 gọi trùm Mẹ Bầy, F7 tua nhanh 30 giây.
 // =====================================================================
 public class Supports : MonoBehaviour
 {
@@ -313,8 +313,28 @@ public class Supports : MonoBehaviour
     // =====================================================================
     //  Phím thử nghiệm (chỉ trong Unity Editor, không có trong bản build)
     // =====================================================================
+    float telemetryT;
+
+    // (Chỉ Editor) ghi số liệu trận mỗi 20 giây vào Console/Editor.log để cân bằng game
+    void Telemetry()
+    {
+#if UNITY_EDITOR
+        if (!Run.Active || Player.Instance == null) return;
+        telemetryT += Time.deltaTime;
+        if (telemetryT < 20f) return;
+        telemetryT = 0f;
+        var pl = Player.Instance;
+        var sb = new System.Text.StringBuilder();
+        foreach (var id in Upgrades.Owned) sb.Append(id).Append(':').Append(Upgrades.Level(id)).Append(' ');
+        Debug.Log(string.Format("[Balance] t={0} lv={1} hp={2:0}/{3:0} alive={4} kills={5} energy={6:0.0}/{7:0.0} | {8}",
+            Settings.FormatTime(Run.Clock), Run.Level, pl.Hp, pl.S.maxHp, Director.Alive.Count, Run.Kills,
+            Run.Energy, Run.EnergyNeeded, sb));
+#endif
+    }
+
     void DevKeys()
     {
+        Telemetry();
 #if UNITY_EDITOR && ENABLE_INPUT_SYSTEM
         var k = Keyboard.current;
         if (k == null || !Run.Playing || Run.Paused) return;
@@ -330,7 +350,11 @@ public class Supports : MonoBehaviour
             Director.I.Create(Director.Crawler, p + new Vector2(3.5f, 1.5f), false);
             Director.I.Create(Director.Runner, p + new Vector2(-3.5f, 1.5f), false);
             Director.I.Create(Director.Brute, p + new Vector2(0f, -4f), false);
+            Director.I.Create(Director.Spitter, p + new Vector2(4f, -2f), false);
+            Director.I.Create(Director.Bomber, p + new Vector2(-4f, -2f), false);
         }
+        if (k.f6Key.wasPressedThisFrame && Director.I != null) Director.I.DevSpawnBoss();
+        if (k.f7Key.wasPressedThisFrame) Run.Clock += 30f;      // tua nhanh dòng thời gian sự kiện
 #endif
     }
 
